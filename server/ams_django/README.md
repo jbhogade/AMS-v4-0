@@ -113,7 +113,8 @@ python -m unittest discover -s ams/tests -t .   # unit tests always run;
 - No ORM models / migrations: the collection engine is raw SQL
   (`ams/db.py`), an exact port of `AmsDb.cs`. `runserver` is overridden to skip
   the migration check so the server starts when SQL Server is down.
-- Passwords use the .NET PBKDF2 scheme, so existing `ams_users` rows work in
-  both backends.
+- Passwords use Argon2id (PHC string, byte-compatible with the .NET
+  `HashUtils`). Legacy PBKDF2-SHA256 rows still verify, so existing
+  `ams_users` rows work in both backends.
 - Keep the schema DDL in `ams/db.py` in sync with `database/AMS-v4-0.sql` and
   `AmsDb.cs`.

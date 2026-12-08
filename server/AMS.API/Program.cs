@@ -128,17 +128,22 @@ using (var scope = app.Services.CreateScope())
 // the API and the UI are same-origin (no CORS, one URL to open).
 var webRoot = Path.GetFullPath(Path.Combine(app.Environment.ContentRootPath, "..", ".."));
 
-// The backend source, SQL scripts, git metadata and dotfiles live beside the
-// web UI in the project root. Never expose them through the static file
-// middleware (appsettings.json alone would leak the JWT key and DB connection).
+// The backend source, SQL scripts, git metadata, database backups and dotfiles
+// live beside the web UI in the project root. Never expose them through the
+// static file middleware (appsettings.json alone would leak the DB connection
+// and possibly the JWT key, and SQL-DB-Backup/*.bak are full database dumps).
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path.Value ?? string.Empty;
+    var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
     var blocked =
-        path.StartsWith("/server", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/database", StringComparison.OrdinalIgnoreCase) ||
-        path.StartsWith("/.git", StringComparison.OrdinalIgnoreCase) ||
-        (path.Length > 1 && path[1] == '.');
+        (segments.Length > 0 && (
+            segments[0].Equals("server", StringComparison.OrdinalIgnoreCase) ||
+            segments[0].Equals("database", StringComparison.OrdinalIgnoreCase) ||
+            segments[0].Equals(".git", StringComparison.OrdinalIgnoreCase) ||
+            segments[0].Equals("SQL-DB-Backup", StringComparison.OrdinalIgnoreCase) ||
+            segments.Any(segment => segment.StartsWith('.')) ||
+            path.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)));
     if (blocked)
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;

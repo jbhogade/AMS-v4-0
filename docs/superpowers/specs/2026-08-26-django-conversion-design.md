@@ -19,9 +19,11 @@ not modified.
   order, duplicate-key detection, seed users/lookups, legacy migration). No ORM
   models, no Django migrations. Connections via the **mssql-django** backend
   (`cursor()`).
-- **Auth**: replicate the .NET PBKDF2-SHA256 scheme (100 000 iterations,
-  16-byte random salt, hex-encoded, upper-case) so existing `ams_users` rows and
-  passwords keep working. HS256 JWT via PyJWT with identical claims
+- **Auth**: Argon2id password hashing (64 MiB, 3 passes, 2 lanes) stored as a
+  PHC string, byte-compatible with the .NET `HashUtils`. Legacy PBKDF2-SHA256
+  rows (100 000 iterations, 16-byte salt, upper-case hex) still verify, so
+  existing `ams_users` rows and passwords keep working across both backends.
+  HS256 JWT via PyJWT with identical claims
   (`sub`, `jti`, `nameidentifier`, `role`, `name`), issuer/audience and
   480-minute expiry.
 - **Database**: SQL Server (unchanged). Env-configurable connection; defaults
@@ -41,7 +43,7 @@ server/ams_django/
     wsgi.py asgi.py
   ams/
     apps.py
-    crypto.py               PBKDF2 port + JWT create/validate
+    crypto.py               Argon2id/PBKDF2 + JWT create/validate
     db.py                   port of AmsDb.cs (engine, TableDefs, DDL, seeds)
     views.py                auth, users, collection, health, frontend serving
     urls.py
@@ -60,7 +62,7 @@ Port of `AmsDb.cs`:
   document collections (`company`, `roleAccess`, `reportPrefs`, `accessRights`),
   log tables with no natural key (`consumableLog`, `sparePartLog`).
 - `EnsureDatabaseExists` (master connection), `EnsureSchema`,
-  `EnsureSeedUserAsync` (2 seeds; re-hash/activate on every start),
+  `EnsureSeedUserAsync` (2 seeds; only placeholder rows are re-hashed),
   `MigrateLegacyCollectionsAsync`, `EnsureSeedLookupsAsync` (6 lookup seeds).
   All idempotent; each step best-effort.
 - `GetCollectionAsync` / `SaveCollectionAsync` / `ResolveRecordKey` /
@@ -72,9 +74,13 @@ Port of `AmsDb.cs`:
 ## Auth (`crypto.py`)
 
 - `new_salt()` → 16 random bytes hex (upper-case).
-- `hash_password(password, salt_hex)` → `pbkdf2_hmac('sha256', password,
-  bytes.fromhex(salt), 100_000, 32).hex().upper()`.
-- `verify_password(hash_hex, salt_hex, password)` via `hmac.compare_digest`.
+- `hash_password(password, salt_hex)` → Argon2id (`argon2-cffi`), encoded as
+  `$argon2id$v=19$m=65536,t=3,p=2$<b64 salt>$<b64 digest>` (no padding). The
+  salt column still stores the 32-char hex salt for schema/seed compatibility.
+- `verify_password(password, salt_hex, stored_hash)` → parses/recomputes the
+  Argon2id PHC string; falls back to PBKDF2-SHA256 (100 000 iterations, 32
+  bytes, upper-case hex) for legacy rows; compared with
+  `hmac.compare_digest`.
 - `create_token(user)` / `validate_token(token)`: HS256, claims above, expiry
   from settings (default 480), issuer/audience from settings (defaults
   `AMS-API`/`AMS-App`).
@@ -122,7 +128,7 @@ Env vars (with .NET-equivalent defaults):
 
 ## Verification
 
-- Unit tests (no DB): PBKDF2 vectors vs .NET, JWT round-trip, record-key
+- Unit tests (no DB): Argon2id vectors vs .NET (and legacy PBKDF2), JWT round-trip, record-key
   resolution, column extraction incl. `full_name` compute, duplicate detection.
 - Integration tests (skipUnless DB reachable): full endpoint parity.
 - Local: `runserver` boot, `/api/health` 200, frontend served, DB-down endpoints
