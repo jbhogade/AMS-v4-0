@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using AMS.API.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -17,6 +18,7 @@ builder.Services.AddControllers();
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 
 builder.Services.AddSingleton<AmsDb>();
+builder.Services.AddSingleton<LoginThrottle>();
 
 var jwtKey = builder.Configuration["Jwt:Key"];
 var usingDefaultJwtKey = string.IsNullOrWhiteSpace(jwtKey) || jwtKey == AmsSecurity.DefaultJwtKey;
@@ -34,6 +36,21 @@ if (usingDefaultJwtKey && builder.Environment.IsProduction())
         "(for example the Jwt__Key environment variable) before running in Production.");
 }
 
+/* The seeded operator/admin accounts must not ship with the documented
+   development passwords. Refuse to start in Production unless both are set. */
+var seedOperatorPassword = Environment.GetEnvironmentVariable(AmsSecurity.SeedOperatorPasswordEnv);
+var seedAdminPassword = Environment.GetEnvironmentVariable(AmsSecurity.SeedAdminPasswordEnv);
+var seedPasswordsMissing =
+    string.IsNullOrWhiteSpace(seedOperatorPassword) ||
+    string.IsNullOrWhiteSpace(seedAdminPassword);
+if (seedPasswordsMissing && builder.Environment.IsProduction())
+{
+    throw new InvalidOperationException(
+        "Seed passwords are not configured. Set " +
+        AmsSecurity.SeedOperatorPasswordEnv + " and " +
+        AmsSecurity.SeedAdminPasswordEnv + " before running in Production.");
+}
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -47,6 +64,34 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ClockSkew = TimeSpan.FromMinutes(2),
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+        };
+
+        /* A valid signature is not enough: the account must still exist, be
+           active, and its token_version must match the one in the token. This
+           makes password changes and logout revoke previously issued tokens. */
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<AmsDb>();
+                var username = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                var versionClaim = context.Principal?.FindFirstValue("token_version");
+                if (string.IsNullOrEmpty(username) || !int.TryParse(versionClaim, out var version))
+                {
+                    context.Fail("Token identity is incomplete.");
+                    return;
+                }
+                try
+                {
+                    var user = await db.FindUserAsync(username);
+                    if (user is null || !user.Active || user.TokenVersion != version)
+                        context.Fail("Token has been revoked.");
+                }
+                catch
+                {
+                    context.Fail("Token validation failed.");
+                }
+            },
         };
     });
 
@@ -64,8 +109,7 @@ if (usingDefaultJwtKey)
         "Using the built-in development JWT signing key. Set Jwt:Key (env Jwt__Key) " +
         "before any shared or production deployment.");
 }
-if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AmsSecurity.SeedOperatorPasswordEnv))
-    || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AmsSecurity.SeedAdminPasswordEnv)))
+if (seedPasswordsMissing && !builder.Environment.IsProduction())
 {
     app.Logger.LogWarning(
         "Seeded login accounts use the built-in development passwords. Set " +
@@ -74,6 +118,36 @@ if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AmsSecurity.See
 }
 
 app.UseResponseCompression();
+
+/* HTTPS is opt-in so local HTTP testing keeps working. When enabled, redirect
+   and advertise HSTS; cookies are not used for auth (JWT header), so there is
+   nothing else to mark secure here. */
+if (Environment.GetEnvironmentVariable("AMS_FORCE_HTTPS") == "1")
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+/* Security headers for every response. Cache-Control is only defaulted so an
+   endpoint that chose its own policy (the collections ETag uses
+   "private, no-cache") is preserved. */
+app.Use(async (context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        var headers = context.Response.Headers;
+        if (!headers.ContainsKey("X-Content-Type-Options"))
+            headers["X-Content-Type-Options"] = "nosniff";
+        if (!headers.ContainsKey("X-Frame-Options"))
+            headers["X-Frame-Options"] = "DENY";
+        if (!headers.ContainsKey("Referrer-Policy"))
+            headers["Referrer-Policy"] = "no-referrer";
+        if (!headers.ContainsKey("Cache-Control"))
+            headers["Cache-Control"] = "no-store";
+        return Task.CompletedTask;
+    });
+    await next();
+});
 
 // A down/unreachable SQL Server surfaces as a bare HTTP 500 today, which the
 // frontend shows as "API error 500" with no explanation. Turn SqlExceptions

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using AMS.API.Data;
 using Microsoft.AspNetCore.Authorization;
@@ -101,6 +102,10 @@ public class CollectionsController : ControllerBase
         if (!AllowedKeys.Contains(key))
             return NotFound(new { error = $"Unknown collection: {key}" });
 
+        if (!AmsAccess.CanWrite(User.FindFirstValue(ClaimTypes.Role), key))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { error = AmsAccess.ForbiddenMessage });
+
         // A collection is either an array (assets, employees, masters, ...) or
         // a single document object (company, roleAccess, reportPrefs, ...).
         if (body.ValueKind != JsonValueKind.Array && body.ValueKind != JsonValueKind.Object)
@@ -128,6 +133,10 @@ public class CollectionsController : ControllerBase
     {
         if (!AllowedKeys.Contains(key))
             return NotFound(new { error = $"Unknown collection: {key}" });
+
+        if (!AmsAccess.CanWrite(User.FindFirstValue(ClaimTypes.Role), key))
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { error = AmsAccess.ForbiddenMessage });
 
         await _db.SaveCollectionAsync(key, "[]");
         return Ok(new { ok = true, collection = key, count = 0 });

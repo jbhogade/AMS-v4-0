@@ -61,6 +61,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "ams.middleware.SecurityHeadersMiddleware",
     "ams.middleware.InitDbMiddleware",
 ]
 
@@ -127,6 +128,33 @@ if not JWT_KEY:
 JWT_ISSUER = os.environ.get("AMS_JWT_ISSUER", "AMS-API")
 JWT_AUDIENCE = os.environ.get("AMS_JWT_AUDIENCE", "AMS-App")
 JWT_EXPIRY_MINUTES = int(os.environ.get("AMS_JWT_EXPIRY_MINUTES", "480"))
+
+# The seeded operator/admin accounts must not ship with the documented
+# development passwords. Fail closed (like SECRET_KEY / JWT_KEY) unless both are
+# supplied when DEBUG is off.
+if not DEBUG and (
+    not os.environ.get("AMS_SEED_OPERATOR_PASSWORD", "").strip()
+    or not os.environ.get("AMS_SEED_ADMIN_PASSWORD", "").strip()
+):
+    raise RuntimeError(
+        "Set AMS_SEED_OPERATOR_PASSWORD and AMS_SEED_ADMIN_PASSWORD "
+        "(see .env.example) before running with AMS_DEBUG=0."
+    )
+
+# ---- Security headers / HTTPS ----------------------------------------------
+# Headers are always sent by ams.middleware.SecurityHeadersMiddleware. HTTPS is
+# opt-in so local HTTP testing keeps working.
+X_FRAME_OPTIONS = "DENY"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "no-referrer"
+
+if os.environ.get("AMS_FORCE_HTTPS") == "1":
+    SECURE_SSL_REDIRECT = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
