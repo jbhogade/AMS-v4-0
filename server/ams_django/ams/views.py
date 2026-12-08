@@ -14,10 +14,26 @@ import pyodbc
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 
-from . import crypto
+from . import access, crypto, passwords, throttle
 from .db import ALLOWED_KEYS, CollectionSaveError, get_db, is_valid_user_role
 
 logger = logging.getLogger(__name__)
+
+_DUMMY_HASH = None
+
+
+def _dummy_password_hash():
+    """A per-process Argon2 hash used to equalize login timing for unknown
+    usernames (prevents username enumeration)."""
+    global _DUMMY_HASH
+    if _DUMMY_HASH is None:
+        salt = crypto.new_salt()
+        _DUMMY_HASH = (salt, crypto.hash_password(os.urandom(16).hex(), salt))
+    return _DUMMY_HASH
+
+
+def _client_ip(request):
+    return request.META.get("REMOTE_ADDR", "")
 
 DB_UNAVAILABLE_MSG = (
     "Database unavailable. Check that SQL Server is running and run "
@@ -51,6 +67,22 @@ def require_auth(view):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         request.username = claims.get("nameidentifier") or claims.get("sub") or ""
         request.role = claims.get("role", "")
+        try:
+            db = get_db()
+            user = db.find_user(request.username)
+        except pyodbc.Error:
+            return _db_error()
+        try:
+            token_version = int(claims.get("token_version"))
+        except (TypeError, ValueError):
+            return JsonResponse({"error": "Unauthorized."}, status=401)
+        if (
+            user is None
+            or not user["active"]
+            or token_version != int(user.get("token_version") or 0)
+        ):
+            return JsonResponse({"error": "Unauthorized."}, status=401)
+        request.user = user
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -103,17 +135,52 @@ def login(request):
     password = body.get("password") or ""
     if not username or not password:
         return JsonResponse({"error": "Username and password are required."}, status=400)
+    ip = _client_ip(request)
+
+    locked, retry_after = throttle.is_locked(username, ip)
+    if locked:
+        try:
+            get_db().log_security_event(
+                "login_locked", username, None, "Locked out", ip
+            )
+        except pyodbc.Error:
+            pass
+        response = JsonResponse(
+            {"error": "Too many failed login attempts. Try again later."}, status=429
+        )
+        response["Retry-After"] = str(retry_after)
+        return response
+
     try:
         db = get_db()
         user = db.find_user(username)
+        if user is not None:
+            password_ok = db.verify_password(user, password)
+        else:
+            # Verify against a dummy hash so timing does not reveal whether the
+            # username exists.
+            salt, stored = _dummy_password_hash()
+            password_ok = crypto.verify_password(password, salt, stored)
     except pyodbc.Error:
         return _db_error()
-    if user is None or not user["active"]:
+
+    if user is None or not user["active"] or not password_ok:
+        throttle.record_failure(username, ip)
+        reason = (
+            "unknown user"
+            if user is None
+            else ("inactive" if not user["active"] else "bad password")
+        )
+        db.log_security_event("login_failure", username, None, reason, ip)
         return JsonResponse({"error": "Invalid username or password."}, status=401)
-    if not db.verify_password(user, password):
-        return JsonResponse({"error": "Invalid username or password."}, status=401)
+
+    throttle.record_success(username)
+    db.log_security_event("login_success", user["username"], user["username"], None, ip)
     name = user["display_name"] or user["linked_employee"] or user["username"]
-    token = crypto.create_token(user["username"], user["role"], name, settings)
+    token = crypto.create_token(
+        user["username"], user["role"], name, settings,
+        token_version=user.get("token_version") or 0,
+    )
     return JsonResponse({
         "token": token,
         "username": user["username"],
@@ -127,6 +194,21 @@ def login(request):
         "dob": user["dob"],
         "gender": user["gender"],
     })
+
+
+@require_auth
+def logout(request):
+    if request.method != "POST":
+        return HttpResponse(status=405)
+    try:
+        db = get_db()
+        db.bump_token_version(request.username)
+    except pyodbc.Error:
+        return _db_error()
+    db.log_security_event(
+        "logout", request.username, request.username, None, _client_ip(request)
+    )
+    return JsonResponse({"ok": True})
 
 
 @require_auth
@@ -150,9 +232,12 @@ def me(request):
         return err
     body = body if isinstance(body, dict) else {}
 
-    if (body.get("newPassword") or "").strip():
+    new_password = (body.get("newPassword") or "").strip()
+    if new_password:
         if not (body.get("currentPassword") or "").strip() or not db.verify_password(user, body["currentPassword"]):
             return JsonResponse({"error": "Current password is incorrect."}, status=400)
+        if not passwords.is_valid(new_password):
+            return JsonResponse({"error": passwords.MESSAGE}, status=400)
 
     email = body.get("email")
     if email is None or not str(email).strip():
@@ -162,7 +247,7 @@ def me(request):
 
     db.update_user(
         username=request.username,
-        new_password=body.get("newPassword") or None,
+        new_password=new_password or None,
         role=None,
         linked_employee=user["linked_employee"],
         email=email,
@@ -174,8 +259,20 @@ def me(request):
         dob=body.get("dob"),
         gender=body.get("gender"),
     )
-    updated = db.find_user(request.username)
-    return JsonResponse(profile_dict(updated or user))
+    updated = db.find_user(request.username) or user
+    profile = profile_dict(updated)
+    if new_password:
+        # The password change bumped token_version, invalidating the old token.
+        # Re-issue one so this session stays signed in.
+        db.log_security_event(
+            "password_change", request.username, request.username, None, _client_ip(request)
+        )
+        name = updated["display_name"] or updated["linked_employee"] or updated["username"]
+        profile["token"] = crypto.create_token(
+            updated["username"], updated["role"], name, settings,
+            token_version=updated.get("token_version") or 0,
+        )
+    return JsonResponse(profile)
 
 
 @require_auth
@@ -212,6 +309,8 @@ def users(request):
     username = (body.get("username") or "").strip()
     if not username or not str(body.get("password") or "").strip():
         return JsonResponse({"error": "Username and password are required."}, status=400)
+    if not passwords.is_valid(str(body.get("password") or "")):
+        return JsonResponse({"error": passwords.MESSAGE}, status=400)
 
     try:
         existing = db.find_user(username)
@@ -225,6 +324,9 @@ def users(request):
             email=body.get("email"),
             remarks=body.get("remarks"),
             active=body.get("active", True),
+        )
+        db.log_security_event(
+            "user_create", username, request.username, f"role={role}", _client_ip(request)
         )
         return JsonResponse({"ok": True, "username": username, "role": role})
     except pyodbc.Error:
@@ -248,6 +350,9 @@ def user_detail(request, username):
         if err:
             return err
         body = body if isinstance(body, dict) else {}
+        new_password = body.get("password") or None
+        if new_password and not passwords.is_valid(str(new_password)):
+            return JsonResponse({"error": passwords.MESSAGE}, status=400)
         role = body.get("role")
         if (user["role"] == "Supreme Root" or role == "Supreme Root") and request.role != "Supreme Root":
             return HttpResponse(status=403)
@@ -256,7 +361,7 @@ def user_detail(request, username):
         try:
             db.update_user(
                 username=username,
-                new_password=body.get("password") or None,
+                new_password=new_password,
                 role=role,
                 linked_employee=body.get("linkedEmployee"),
                 email=body.get("email"),
@@ -268,6 +373,14 @@ def user_detail(request, username):
                 dob=body.get("dob"),
                 gender=body.get("gender"),
             )
+            db.log_security_event(
+                "user_update", username, request.username, None, _client_ip(request)
+            )
+            if new_password:
+                db.log_security_event(
+                    "password_change", username, request.username, "admin reset",
+                    _client_ip(request),
+                )
             return JsonResponse({"ok": True, "username": username})
         except pyodbc.Error:
             return _db_error()
@@ -279,6 +392,9 @@ def user_detail(request, username):
             return HttpResponse(status=403)
         try:
             db.delete_user(username)
+            db.log_security_event(
+                "user_delete", username, request.username, None, _client_ip(request)
+            )
             return JsonResponse({"ok": True, "username": username})
         except pyodbc.Error:
             return _db_error()
@@ -328,6 +444,8 @@ def collections_all(request):
 def collection(request, key):
     if key not in ALLOWED_KEYS:
         return JsonResponse({"error": f"Unknown collection: {key}"}, status=404)
+    if request.method in ("PUT", "DELETE") and not access.can_write(request.role, key):
+        return JsonResponse({"error": access.FORBIDDEN_MESSAGE}, status=403)
     try:
         db = get_db()
         if request.method == "GET":

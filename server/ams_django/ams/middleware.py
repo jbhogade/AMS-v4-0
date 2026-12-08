@@ -13,6 +13,29 @@ logger = logging.getLogger(__name__)
 _initialized = False
 
 
+class SecurityHeadersMiddleware:
+    """Add safe response headers, preserving an endpoint's own Cache-Control.
+
+    Mirrors the .NET OnStarting middleware so both backends emit the same
+    headers (the collections ETag response keeps its "private, no-cache").
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if "X-Content-Type-Options" not in response:
+            response["X-Content-Type-Options"] = "nosniff"
+        if "X-Frame-Options" not in response:
+            response["X-Frame-Options"] = "DENY"
+        if "Referrer-Policy" not in response:
+            response["Referrer-Policy"] = "no-referrer"
+        if "Cache-Control" not in response:
+            response["Cache-Control"] = "no-store"
+        return response
+
+
 class InitDbMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response

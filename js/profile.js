@@ -102,12 +102,16 @@
         const fresh = document.getElementById("pw-new").value;
         const confirm = document.getElementById("pw-confirm").value;
         if (!current || !fresh) { status.textContent = "Current and new passwords are required."; status.style.color = "var(--danger)"; return; }
-        if (fresh.length < 6) { status.textContent = "New password must be at least 6 characters."; status.style.color = "var(--danger)"; return; }
+        if (fresh.length < 8 || fresh.length > 128 || !/[a-z]/.test(fresh) || !/[A-Z]/.test(fresh) || !/[0-9]/.test(fresh) || !/[^A-Za-z0-9]/.test(fresh)) {
+            status.textContent = "Password must be 8-128 characters and include an uppercase letter, a lowercase letter, a digit and a symbol.";
+            status.style.color = "var(--danger)"; return;
+        }
         if (fresh !== confirm) { status.textContent = "New password and confirmation do not match."; status.style.color = "var(--danger)"; return; }
         status.textContent = "Updating...";
         status.style.color = "var(--text-muted)";
         try {
-            await amsApiFetch("/api/auth/me", { method: "PUT", body: { currentPassword: current, newPassword: fresh } });
+            const res = await amsApiFetch("/api/auth/me", { method: "PUT", body: { currentPassword: current, newPassword: fresh } });
+            if (res && res.token && typeof amsUpdateSession === "function") amsUpdateSession({ token: res.token });
             status.textContent = "Password changed.";
             status.style.color = "var(--success)";
             document.getElementById("pw-current").value = "";

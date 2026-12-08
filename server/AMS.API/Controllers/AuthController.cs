@@ -15,12 +15,33 @@ public class AuthController : ControllerBase
 {
     private readonly AmsDb _db;
     private readonly IConfiguration _config;
+    private readonly LoginThrottle _throttle;
 
-    public AuthController(AmsDb db, IConfiguration config)
+    /* Verified against when the username does not exist so a missing account
+       takes the same time as a wrong password (prevents username enumeration). */
+    private static readonly AmsUser DummyUser = CreateDummyUser();
+
+    public AuthController(AmsDb db, IConfiguration config, LoginThrottle throttle)
     {
         _db = db;
         _config = config;
+        _throttle = throttle;
     }
+
+    private static AmsUser CreateDummyUser()
+    {
+        var salt = HashUtils.NewSalt();
+        return new AmsUser
+        {
+            Username = "",
+            PasswordSalt = salt,
+            PasswordHash = HashUtils.HashPassword(Guid.NewGuid().ToString("N"), salt),
+            Active = true,
+        };
+    }
+
+    private string ClientIp() =>
+        HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
 
     public record LoginRequest(string Username, string Password);
 
@@ -31,12 +52,36 @@ public class AuthController : ControllerBase
         if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrWhiteSpace(req.Password))
             return BadRequest(new { error = "Username and password are required." });
 
-        var user = await _db.FindUserAsync(req.Username.Trim());
-        if (user is null || !user.Active)
-            return Unauthorized(new { error = "Invalid username or password." });
+        var username = req.Username.Trim();
+        var ip = ClientIp();
 
-        if (!_db.VerifyPassword(user, req.Password))
+        if (_throttle.IsLocked(username, ip, out var retryAfter))
+        {
+            Response.Headers.RetryAfter = retryAfter.ToString();
+            await _db.LogSecurityEventAsync("login_locked", username, null, "Locked out", ip);
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { error = "Too many failed login attempts. Try again later." });
+        }
+
+        var user = await _db.FindUserAsync(username);
+
+        /* Always verify exactly one password: a real row if it exists, otherwise
+           a dummy hash, so response timing does not reveal whether the account
+           exists. */
+        var passwordOk = user is not null
+            ? _db.VerifyPassword(user, req.Password)
+            : _db.VerifyPassword(DummyUser, req.Password);
+
+        if (user is null || !user.Active || !passwordOk)
+        {
+            _throttle.RecordFailure(username, ip);
+            var reason = user is null ? "unknown user" : (!user.Active ? "inactive" : "bad password");
+            await _db.LogSecurityEventAsync("login_failure", username, null, reason, ip);
             return Unauthorized(new { error = "Invalid username or password." });
+        }
+
+        _throttle.RecordSuccess(username);
+        await _db.LogSecurityEventAsync("login_success", user.Username, user.Username, null, ip);
 
         var token = CreateToken(user);
         return Ok(new
@@ -54,6 +99,18 @@ public class AuthController : ControllerBase
             gender = user.Gender,
             site = user.Site,
         });
+    }
+
+    [HttpPost("logout")]
+    [Authorize]
+    public async Task<IActionResult> Logout()
+    {
+        var username = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (username is null) return Unauthorized();
+
+        await _db.RevokeTokensAsync(username);
+        await _db.LogSecurityEventAsync("logout", username, username, null, ClientIp());
+        return Ok(new { ok = true });
     }
 
     /* ---- Profile: GET full account + update display fields / password --------- */
@@ -87,6 +144,8 @@ public class AuthController : ControllerBase
         {
             if (string.IsNullOrWhiteSpace(req.CurrentPassword) || !_db.VerifyPassword(user, req.CurrentPassword))
                 return BadRequest(new { error = "Current password is incorrect." });
+            if (!PasswordPolicy.IsValid(req.NewPassword))
+                return BadRequest(new { error = PasswordPolicy.Message });
         }
 
         await _db.UpdateUserAsync(username, req.NewPassword, null, user.LinkedEmployee,
@@ -94,7 +153,17 @@ public class AuthController : ControllerBase
             null, req.DisplayName, req.ContactNo, req.Address, req.Dob, req.Gender);
 
         var updated = await _db.FindUserAsync(username);
-        return Ok(updated is null ? ToProfile(user) : ToProfile(updated));
+        updated ??= user;
+
+        var profile = ToProfile(updated);
+        if (!string.IsNullOrWhiteSpace(req.NewPassword))
+        {
+            // The password change bumped token_version, invalidating the old
+            // token. Re-issue one so this session stays signed in.
+            await _db.LogSecurityEventAsync("password_change", username, username, null, ClientIp());
+            profile["token"] = CreateToken(updated);
+        }
+        return Ok(profile);
     }
 
     /* ---- User management (User Master syncs login accounts to ams_users) ------ */
@@ -122,6 +191,8 @@ public class AuthController : ControllerBase
 
         if (username.Length == 0 || string.IsNullOrWhiteSpace(req.Password))
             return BadRequest(new { error = "Username and password are required." });
+        if (!PasswordPolicy.IsValid(req.Password))
+            return BadRequest(new { error = PasswordPolicy.Message });
         if (string.IsNullOrWhiteSpace(req.Site))
             return BadRequest(new { error = "Site is required." });
 
@@ -131,6 +202,8 @@ public class AuthController : ControllerBase
 
         await _db.CreateUserAsync(username, req.Password, req.Role, req.LinkedEmployee,
             req.Email, req.Remarks, req.Active, string.IsNullOrWhiteSpace(req.Site) ? null : req.Site.Trim());
+        await _db.LogSecurityEventAsync("user_create", username,
+            User.FindFirstValue(ClaimTypes.NameIdentifier), $"role={req.Role}", ClientIp());
         return Ok(new { ok = true, username, role = req.Role });
     }
 
@@ -156,9 +229,16 @@ public class AuthController : ControllerBase
         if (req.Role is not null && !AmsDb.IsValidUserRole(req.Role))
             return BadRequest(new { error = "Role is not a valid AMS role." });
 
+        if (!string.IsNullOrWhiteSpace(req.Password) && !PasswordPolicy.IsValid(req.Password))
+            return BadRequest(new { error = PasswordPolicy.Message });
+
         await _db.UpdateUserAsync(username, req.Password, req.Role, req.LinkedEmployee,
             req.Email, req.Remarks, req.Active, req.DisplayName, req.ContactNo,
             req.Address, req.Dob, req.Gender, req.Site);
+        var actor = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await _db.LogSecurityEventAsync("user_update", username, actor, null, ClientIp());
+        if (!string.IsNullOrWhiteSpace(req.Password))
+            await _db.LogSecurityEventAsync("password_change", username, actor, "admin reset", ClientIp());
         return Ok(new { ok = true, username });
     }
 
@@ -178,6 +258,8 @@ public class AuthController : ControllerBase
         if (user.Role == "Super Root" && callerRole != "Supreme Root") return Forbid();
 
         await _db.DeleteUserAsync(username);
+        await _db.LogSecurityEventAsync("user_delete", username,
+            User.FindFirstValue(ClaimTypes.NameIdentifier), null, ClientIp());
         return Ok(new { ok = true, username });
     }
 
@@ -204,20 +286,20 @@ public class AuthController : ControllerBase
 
     /* ---- Helpers -------------------------------------------------------------- */
 
-    private object ToProfile(AmsUser user) => new
+    private static Dictionary<string, object?> ToProfile(AmsUser user) => new()
     {
-        username = user.Username,
-        role = user.Role,
-        name = user.DisplayName ?? user.LinkedEmployee ?? user.Username,
-        displayName = user.DisplayName,
-        linkedEmployee = user.LinkedEmployee,
-        email = user.Email,
-        contactNo = user.ContactNo,
-        address = user.Address,
-        dob = user.Dob,
-        gender = user.Gender,
-        site = user.Site,
-        remarks = user.Remarks,
+        ["username"] = user.Username,
+        ["role"] = user.Role,
+        ["name"] = user.DisplayName ?? user.LinkedEmployee ?? user.Username,
+        ["displayName"] = user.DisplayName,
+        ["linkedEmployee"] = user.LinkedEmployee,
+        ["email"] = user.Email,
+        ["contactNo"] = user.ContactNo,
+        ["address"] = user.Address,
+        ["dob"] = user.Dob,
+        ["gender"] = user.Gender,
+        ["site"] = user.Site,
+        ["remarks"] = user.Remarks,
     };
 
     private string CreateToken(AmsUser user)
@@ -238,6 +320,7 @@ public class AuthController : ControllerBase
             new Claim(ClaimTypes.NameIdentifier, user.Username),
             new Claim(ClaimTypes.Role, user.Role),
             new Claim(ClaimTypes.Name, user.DisplayName ?? user.LinkedEmployee ?? user.Username),
+            new Claim("token_version", user.TokenVersion.ToString()),
         };
 
         var token = new JwtSecurityToken(

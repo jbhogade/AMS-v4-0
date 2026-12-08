@@ -104,7 +104,22 @@ BEGIN
         contact_no      NVARCHAR(50)   NULL,
         address         NVARCHAR(500)  NULL,
         dob             NVARCHAR(20)   NULL,
-        gender          NVARCHAR(20)   NULL
+        gender          NVARCHAR(20)   NULL,
+        token_version   INT            NOT NULL DEFAULT 0
+    );
+END;
+
+IF OBJECT_ID(N'dbo.ams_security_log', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_security_log (
+        log_id      BIGINT IDENTITY(1,1) NOT NULL,
+        event_time  DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        event_type  NVARCHAR(50)  NOT NULL,
+        username    NVARCHAR(100) NULL,
+        actor       NVARCHAR(100) NULL,
+        detail      NVARCHAR(500) NULL,
+        ip_address  NVARCHAR(64)  NULL,
+        CONSTRAINT PK_ams_security_log PRIMARY KEY (log_id)
     );
 END;
 
@@ -668,6 +683,8 @@ IF COL_LENGTH(N'dbo.ams_users', N'dob') IS NULL
     ALTER TABLE dbo.ams_users ADD dob NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.ams_users', N'gender') IS NULL
     ALTER TABLE dbo.ams_users ADD gender NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.ams_users', N'token_version') IS NULL
+    ALTER TABLE dbo.ams_users ADD token_version INT NOT NULL DEFAULT 0;
 IF OBJECT_ID(N'dbo.ams_user_profiles', N'U') IS NOT NULL
     AND COL_LENGTH(N'dbo.ams_user_profiles', N'email') IS NULL
     ALTER TABLE dbo.ams_user_profiles ADD email NVARCHAR(200) NULL;
@@ -1050,6 +1067,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_assignment_events
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_activity_log_time' AND object_id = OBJECT_ID(N'dbo.ams_activity_log'))
     AND COL_LENGTH(N'dbo.ams_activity_log', N'log_time') IS NOT NULL
     CREATE INDEX IX_ams_activity_log_time ON dbo.ams_activity_log(log_time);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_security_log_time' AND object_id = OBJECT_ID(N'dbo.ams_security_log'))
+    AND OBJECT_ID(N'dbo.ams_security_log', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_security_log_time ON dbo.ams_security_log(event_time);
 """
 
 SEED_USERS = [
@@ -1682,7 +1702,7 @@ class AmsDb:
     # ---- users / login -------------------------------------------------------
     _USER_COLUMNS = (
         "username, password_hash, password_salt, role, linked_employee, email, remarks, active, "
-        "display_name, contact_no, address, dob, gender"
+        "display_name, contact_no, address, dob, gender, token_version"
     )
 
     def _row_to_user(self, row):
@@ -1700,6 +1720,7 @@ class AmsDb:
             "address": row[10],
             "dob": row[11],
             "gender": row[12],
+            "token_version": int(row[13] or 0) if len(row) > 13 else 0,
         }
 
     def find_user(self, username):
@@ -1773,6 +1794,7 @@ class AmsDb:
             digest = crypto.hash_password(new_password, salt)
             sets.append("password_hash = ?")
             sets.append("password_salt = ?")
+            sets.append("token_version = ISNULL(token_version, 0) + 1")
             params.extend([digest, salt])
         params.append(username)
         conn = pyodbc.connect(self.conn_string)
@@ -1791,6 +1813,38 @@ class AmsDb:
             self.exec(conn, "DELETE FROM dbo.ams_users WHERE username = ?;", [username])
         finally:
             conn.close()
+
+    def bump_token_version(self, username):
+        """Invalidate every existing token for the account."""
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "UPDATE dbo.ams_users SET token_version = ISNULL(token_version, 0) + 1 "
+                "WHERE username = ?;",
+                [username],
+            )
+        finally:
+            conn.close()
+
+    def log_security_event(self, event_type, username=None, actor=None, detail=None, ip=None):
+        """Best-effort audit write; never raises and never stores secrets."""
+        try:
+            conn = pyodbc.connect(self.conn_string)
+            try:
+                self.exec(
+                    conn,
+                    "INSERT INTO dbo.ams_security_log "
+                    "(event_type, username, actor, detail, ip_address) "
+                    "VALUES (?, ?, ?, ?, ?);",
+                    [event_type, username, actor, detail, ip],
+                )
+            finally:
+                conn.close()
+        except Exception as ex:  # noqa: BLE001 - logging must never block the operation
+            import logging
+
+            logging.getLogger(__name__).warning("security log write failed: %s", ex)
 
 
 def get_db():

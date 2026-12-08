@@ -73,11 +73,26 @@ function amsUpdateSession(partial) {
     return sess;
 }
 
-/* Log the current user out and return to the login page. */
+/* Log the current user out and return to the login page. The server call is
+   best-effort: it revokes the token, but the local session is always cleared
+   even when the API is unreachable. */
 function amsLogout() {
-    try { localStorage.removeItem(AMS_VIEWING_AS_STORAGE_KEY); } catch (e) { /* storage unavailable */ }
-    amsClearSession();
-    amsLoginRedirect();
+    let done = false;
+    const finish = function () {
+        if (done) return;
+        done = true;
+        try { localStorage.removeItem(AMS_VIEWING_AS_STORAGE_KEY); } catch (e) { /* storage unavailable */ }
+        amsClearSession();
+        amsLoginRedirect();
+    };
+    try {
+        const req = amsApiFetch("/api/auth/logout", { method: "POST", skipAuthRedirect: true });
+        const timer = setTimeout(finish, 1500);
+        req.then(function () { clearTimeout(timer); finish(); })
+           .catch(function () { clearTimeout(timer); finish(); });
+    } catch (e) {
+        finish();
+    }
 }
 function amsInPagesFolder() {
     return /\/pages\//.test(window.location.pathname || "");

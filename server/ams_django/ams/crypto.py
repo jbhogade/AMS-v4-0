@@ -140,7 +140,7 @@ def looks_like_password_hash(value) -> bool:
         return False
 
 
-def create_token(username: str, role: str, name: str, config) -> str:
+def create_token(username: str, role: str, name: str, config, token_version: int = 0) -> str:
     """HS256 token with the same claims as AuthController.CreateToken."""
     now = datetime.now(tz=timezone.utc)
     claims = {
@@ -149,6 +149,7 @@ def create_token(username: str, role: str, name: str, config) -> str:
         "nameidentifier": username,
         "role": role,
         "name": name,
+        "token_version": int(token_version),
         "iss": config.JWT_ISSUER,
         "aud": config.JWT_AUDIENCE,
         "iat": now,
