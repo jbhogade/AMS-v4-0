@@ -8,6 +8,7 @@ backend and the .NET API can share the same SQL Server database.
 import hashlib
 import json
 import logging
+import os
 import re
 import uuid
 
@@ -31,10 +32,12 @@ def is_valid_user_role(role):
 
 
 def _looks_like_real_secret(value):
-    """A real hash/salt is hex; AMS-v4-0.sql placeholders look like
-    ``<hash-set-by-api>``."""
+    """A real hash is an Argon2id PHC string or hex; a real salt is hex.
+    AMS-v4-0.sql placeholders look like ``<hash-set-by-api>``."""
     if not value or str(value).startswith("<"):
         return False
+    if str(value).startswith("$argon2id$"):
+        return True
     try:
         bytes.fromhex(str(value))
         return True
@@ -1429,16 +1432,23 @@ class AmsDb:
         conn = pyodbc.connect(self.conn_string)
         try:
             for seed in SEED_USERS:
-                existing_hash = self.scalar(
-                    conn,
-                    "SELECT password_hash FROM dbo.ams_users WHERE username = ?",
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT password_hash, password_salt FROM dbo.ams_users WHERE username = ?",
                     [seed["username"]],
                 )
+                row = cur.fetchone()
+                existing_hash = row[0] if row else None
+                existing_salt = row[1] if row else None
                 # Never reset an existing account's password/role/active flag on
                 # startup: an admin may have changed or deactivated it, and
                 # rewriting it would restore a known password after every
                 # restart. Only placeholder rows (from AMS-v4-0.sql) are fixed.
-                if existing_hash is not None and _looks_like_real_secret(existing_hash):
+                if (
+                    existing_hash is not None
+                    and _looks_like_real_secret(existing_hash)
+                    and _looks_like_real_secret(existing_salt)
+                ):
                     continue
                 salt = crypto.new_salt()
                 digest = crypto.hash_password(seed["password"], salt)

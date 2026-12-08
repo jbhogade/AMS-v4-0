@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Konscious.Security.Cryptography;
 using Microsoft.Data.SqlClient;
 
 namespace AMS.API.Data;
@@ -1158,23 +1159,6 @@ public class AmsDb
     public static bool IsValidUserRole(string? role) =>
         !string.IsNullOrWhiteSpace(role) && Array.IndexOf(KnownUserRoles, role) >= 0;
 
-    /// <summary>A real hash/salt is hex; the AMS-v4-0.sql seed placeholders use
-    /// angle-bracket markers such as <c>&lt;hash-set-by-api&gt;</c>.</summary>
-    private static bool LooksLikeRealSecret(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.StartsWith("<", StringComparison.Ordinal))
-            return false;
-        try
-        {
-            Convert.FromHexString(value);
-            return true;
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
-
     private async Task EnsureSeedUserAsync()
     {
         // Seed passwords can be supplied by environment variables so known
@@ -1215,7 +1199,7 @@ public class AmsDb
                 }
             }
 
-            if (rowExists && LooksLikeRealSecret(existingHash) && LooksLikeRealSecret(existingSalt))
+            if (rowExists && HashUtils.LooksLikeRealSecret(existingHash) && HashUtils.LooksLikeRealSecret(existingSalt))
             {
                 /* The account already has a usable password. Never rewrite its
                    password, role or active flag on startup - an administrator
@@ -2015,10 +1999,7 @@ public class AmsDb
     public bool VerifyPassword(AmsUser user, string password)
     {
         if (string.IsNullOrEmpty(password)) return false;
-        var hash = HashUtils.HashPassword(password, user.PasswordSalt);
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(hash),
-            Encoding.UTF8.GetBytes(user.PasswordHash));
+        return HashUtils.VerifyPassword(password, user.PasswordSalt, user.PasswordHash);
     }
 
     /* ---- User management (User Master page syncs login accounts to this table) */
@@ -2304,14 +2285,128 @@ public class AmsUser
     public string? Site { get; set; }
 }
 
-/// <summary>PBKDF2 password hashing (SHA-256, 100k iterations).</summary>
+/// <summary>
+/// Password hashing shared by both backends. New hashes are Argon2id encoded
+/// as a PHC string; legacy PBKDF2-SHA256 (100k, 32-byte) rows still verify so
+/// existing ams_users passwords keep working.
+/// </summary>
 public static class HashUtils
 {
-    public static string NewSalt() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    /// <summary>Argon2id parameters (RFC 9106): 64 MiB, 3 passes, 2 lanes.</summary>
+    public const int Argon2MemoryKib = 65536;
+    public const int Argon2Iterations = 3;
+    public const int Argon2Parallelism = 2;
+    private const int Argon2HashBytes = 32;
+    private const int SaltBytes = 16;
+    private const int Pbkdf2Iterations = 100_000;
+    private const int Pbkdf2DigestBytes = 32;
+    private const string Argon2Prefix = "$argon2id$";
+
+    public static string NewSalt() => Convert.ToHexString(RandomNumberGenerator.GetBytes(SaltBytes));
 
     public static string HashPassword(string password, string saltHex)
     {
         var salt = Convert.FromHexString(saltHex);
-        return Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32));
+        var digest = DeriveArgon2id(password, salt, Argon2MemoryKib, Argon2Iterations, Argon2Parallelism, Argon2HashBytes);
+        var parameters = $"m={Argon2MemoryKib},t={Argon2Iterations},p={Argon2Parallelism}";
+        return $"{Argon2Prefix}v=19${parameters}${ToBase64(salt)}${ToBase64(digest)}";
+    }
+
+    public static bool VerifyPassword(string password, string saltHex, string storedHash)
+    {
+        if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(storedHash))
+            return false;
+
+        if (storedHash.StartsWith(Argon2Prefix, StringComparison.Ordinal))
+            return VerifyArgon2id(password, storedHash);
+
+        // Legacy PBKDF2-SHA256 rows written before Argon2id was introduced.
+        try
+        {
+            var legacy = Convert.ToHexString(Rfc2898DeriveBytes.Pbkdf2(
+                password, Convert.FromHexString(saltHex), Pbkdf2Iterations,
+                HashAlgorithmName.SHA256, Pbkdf2DigestBytes));
+            return CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(legacy), Encoding.UTF8.GetBytes(storedHash));
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>A usable hash is either an Argon2id PHC string or legacy hex.
+    /// The AMS-v4-0.sql seed placeholders use angle-bracket markers such as
+    /// <c>&lt;hash-set-by-api&gt;</c>.</summary>
+    public static bool LooksLikeRealSecret(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.StartsWith("<", StringComparison.Ordinal))
+            return false;
+        if (value.StartsWith(Argon2Prefix, StringComparison.Ordinal))
+            return true;
+        try
+        {
+            Convert.FromHexString(value);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] DeriveArgon2id(string password, byte[] salt,
+        int memoryKib, int iterations, int parallelism, int hashBytes)
+    {
+        using var argon2 = new Argon2id(Encoding.UTF8.GetBytes(password))
+        {
+            Salt = salt,
+            MemorySize = memoryKib,
+            Iterations = iterations,
+            DegreeOfParallelism = parallelism,
+        };
+        return argon2.GetBytes(hashBytes);
+    }
+
+    private static bool VerifyArgon2id(string password, string storedHash)
+    {
+        // $argon2id$v=19$m=65536,t=3,p=2$<salt>$<digest>
+        var parts = storedHash.Split('$');
+        if (parts.Length != 6 || parts[0].Length != 0 || parts[1] != "argon2id" || parts[2] != "v=19")
+            return false;
+
+        var parameters = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var pair in parts[3].Split(','))
+        {
+            var kv = pair.Split('=', 2);
+            if (kv.Length != 2 || !int.TryParse(kv[1], out var parsed) || parsed <= 0)
+                return false;
+            parameters[kv[0]] = parsed;
+        }
+        if (!parameters.TryGetValue("m", out var memoryKib)
+            || !parameters.TryGetValue("t", out var iterations)
+            || !parameters.TryGetValue("p", out var parallelism))
+            return false;
+
+        try
+        {
+            var salt = FromBase64(parts[4]);
+            var expected = FromBase64(parts[5]);
+            if (salt.Length < 8 || expected.Length == 0) return false;
+            var actual = DeriveArgon2id(password, salt, memoryKib, iterations, parallelism, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static string ToBase64(byte[] value) => Convert.ToBase64String(value).TrimEnd('=');
+
+    private static byte[] FromBase64(string value)
+    {
+        var padded = value.PadRight(value.Length + (4 - value.Length % 4) % 4, '=');
+        return Convert.FromBase64String(padded);
     }
 }
