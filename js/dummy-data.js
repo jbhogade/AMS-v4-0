@@ -388,6 +388,7 @@ async function amsDbLoadAllFromNetwork() {
         try {
             await amsDbLoadAllAttempt();
             AMS_DB_READY = true;
+            amsReconcileAndSaveSimMobileHolders();
             return;
         } catch (e) {
             lastErr = e;
@@ -407,6 +408,8 @@ async function amsDbLoadAll() {
     const cache = amsReadCollectionsCache();
     if (cache && amsCollectionsPayloadUsable(cache.data) && amsDbApplyCachedPayload(cache.data)) {
         AMS_DB_READY = true;
+        /* Fix the in-memory view from cache; the network load below persists. */
+        amsReconcileSimMobileAssignmentHolders();
     }
     AMS_DB_LOADING = amsDbLoadAllFromNetwork();
     AMS_DB_LOADING.catch(() => { AMS_DB_LOADING = null; });
@@ -1952,13 +1955,20 @@ function amsLinkSimToMobile(s, m) {
     return true;
 }
 
-function amsIssueSimToEmployee(s, empId, assignDate, remarks) {
+function amsIssueSimToEmployee(s, empId, assignDate, remarks, subId, subText) {
     if (!s || !empId || s.status === "Retired") return false;
     const already = s.assignedTo === empId && s.status === "Issued";
     const emp = typeof amsGetEmployeeByAmsId === "function" ? amsGetEmployeeByAmsId(empId) : null;
     s.assignedTo = empId;
     s.assignedDate = assignDate || s.assignedDate || new Date().toISOString().slice(0, 10);
     s.status = "Issued";
+    /* Mirror the actual holder (subordinate / free-text user) when the caller
+       knows it. Four-argument callers (e.g. swap) leave existing holder data
+       untouched. */
+    if (arguments.length > 4) {
+        s.assignedToSubordinate = subId || null;
+        s.assignedSubText = subText || null;
+    }
     if (!already) {
         amsPushItemHistory(s, "sim", {
             date: s.assignedDate,
@@ -1973,7 +1983,7 @@ function amsIssueSimToEmployee(s, empId, assignDate, remarks) {
     return true;
 }
 
-function amsIssueMobileToEmployee(m, empId, assignDate, remarks) {
+function amsIssueMobileToEmployee(m, empId, assignDate, remarks, subId, subText) {
     if (!m || !empId) return false;
     if (["Retired / Scrapped", "Not Working", "Replaced"].includes(m.status)) return false;
     if (m.assignedTo && m.assignedTo !== empId) return false;
@@ -1983,6 +1993,10 @@ function amsIssueMobileToEmployee(m, empId, assignDate, remarks) {
     m.assignedDate = assignDate || m.assignedDate || new Date().toISOString().slice(0, 10);
     m.status = "Assigned";
     m.dept = emp ? emp.dept : (m.dept || "");
+    if (arguments.length > 4) {
+        m.assignedToSubordinate = subId || null;
+        m.assignedSubText = subText || null;
+    }
     if (typeof amsComputeFullId === "function") m.id = amsComputeFullId(m);
     if (!already) {
         amsPushItemHistory(m, "mobile", {
@@ -2031,7 +2045,8 @@ function amsSyncMobileToSimNumber(mobile, simNumber, empId, assignDate) {
     simsChanged = true;
     const emp = empId || mobile.assignedTo;
     if (emp && s.status !== "Blocked" && (!s.assignedTo || s.assignedTo === emp)) {
-        amsIssueSimToEmployee(s, emp, assignDate, "Linked from Mobile Master");
+        amsIssueSimToEmployee(s, emp, assignDate, "Linked from Mobile Master",
+            mobile.assignedToSubordinate || null, mobile.assignedSubText || null);
     }
     return simsChanged;
 }
@@ -2053,8 +2068,49 @@ function amsSyncSimChoiceToMobile(s, choice, empId, assignDate) {
         return true;
     }
     amsLinkSimToMobile(s, m);
-    if (empId) amsIssueMobileToEmployee(m, empId, assignDate, "Linked from SIM Card Master");
+    if (empId) {
+        amsIssueMobileToEmployee(m, empId, assignDate, "Linked from SIM Card Master",
+            s.assignedToSubordinate || null, s.assignedSubText || null);
+    }
     return true;
+}
+
+/* Linked SIM/mobile pairs must agree on the direct employee and the actual
+   holder (subordinate / free-text user). Older rows only copied the direct
+   employee when a phone was issued to a subordinate, so the SIM Master showed
+   the manager alone (or vice versa). Fill only the side that is missing holder
+   data; never overwrite a value that is already recorded. */
+function amsReconcileSimMobileAssignmentHolders() {
+    const mobiles = (typeof DUMMY_MOBILES !== "undefined" && Array.isArray(DUMMY_MOBILES)) ? DUMMY_MOBILES : [];
+    const sims = (typeof AMS_DUMMY_SIM_CARDS !== "undefined" && Array.isArray(AMS_DUMMY_SIM_CARDS)) ? AMS_DUMMY_SIM_CARDS : [];
+    let simsChanged = false;
+    let mobilesChanged = false;
+    sims.forEach(s => {
+        if (!s || s.personalMobile || !s.linkedMobileId || !s.assignedTo) return;
+        const m = typeof amsFindMobileByRef === "function" ? amsFindMobileByRef(s.linkedMobileId) : null;
+        if (!m || !m.assignedTo || m.assignedTo !== s.assignedTo) return;
+        const simHasHolder = !!(s.assignedToSubordinate || s.assignedSubText);
+        const mobileHasHolder = !!(m.assignedToSubordinate || m.assignedSubText);
+        if (!simHasHolder && mobileHasHolder) {
+            s.assignedToSubordinate = m.assignedToSubordinate || null;
+            s.assignedSubText = m.assignedSubText || null;
+            simsChanged = true;
+        } else if (simHasHolder && !mobileHasHolder) {
+            m.assignedToSubordinate = s.assignedToSubordinate || null;
+            m.assignedSubText = s.assignedSubText || null;
+            mobilesChanged = true;
+        }
+    });
+    return { simsChanged, mobilesChanged };
+}
+
+/* Run the holder reconciliation once data is loaded, then persist the repaired
+   rows. Called only after AMS_DB_READY so amsDbSave actually writes. */
+function amsReconcileAndSaveSimMobileHolders() {
+    if (typeof amsReconcileSimMobileAssignmentHolders !== "function") return;
+    const healed = amsReconcileSimMobileAssignmentHolders();
+    if (healed.simsChanged) amsDbSave("simCards").catch(() => {});
+    if (healed.mobilesChanged) amsDbSave("mobiles").catch(() => {});
 }
 
 function amsUnlinkMobileSim(mobile, returnSim) {
@@ -2080,6 +2136,8 @@ function amsUnlinkMobileSim(mobile, returnSim) {
             });
             s.assignedTo = null;
             s.assignedDate = "";
+            s.assignedToSubordinate = null;
+            s.assignedSubText = null;
             s.status = "In Store";
         }
         s.linkedMobileId = null;
