@@ -1383,7 +1383,8 @@ function amsRelinkSimAfterSwap(mobile, simNumber, date, note) {
     const empId = mobile.assignedTo;
     if (empId) {
         if (typeof amsIssueSimToEmployee === "function") {
-            amsIssueSimToEmployee(s, empId, date, note || "Linked after mobile swap");
+            amsIssueSimToEmployee(s, empId, date, note || "Linked after mobile swap",
+                mobile.assignedToSubordinate || null, mobile.assignedSubText || null);
         }
     } else if (s.assignedTo && s.status !== "Retired") {
         const emp = typeof amsGetEmployeeByAmsId === "function" ? amsGetEmployeeByAmsId(s.assignedTo) : null;
@@ -1398,6 +1399,8 @@ function amsRelinkSimAfterSwap(mobile, simNumber, date, note) {
         });
         s.assignedTo = null;
         s.assignedDate = "";
+        s.assignedToSubordinate = null;
+        s.assignedSubText = null;
         s.status = "In Store";
     }
     return true;

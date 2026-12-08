@@ -1,5 +1,22 @@
 # AMS-v4-0 change log
 
+## 2026-12-08 — SIM/Mobile actual-holder sync
+
+A mobile issued to a subordinate (or free-text actual user) now carries that
+holder onto its company SIM, and the reverse link does the same. SIM Card Master
+previously showed only the manager's name because the mobile-to-SIM sync copied
+just the direct employee.
+
+- Mobile Master -> SIM: `amsSyncMobileToSimNumber` copies
+  `assignedToSubordinate` / `assignedSubText` when it issues the linked SIM.
+- SIM Master -> Mobile: `amsSyncSimChoiceToMobile` copies the same fields onto
+  the linked mobile (when it issues it to the same employee).
+- Mobile swap relinks and SIM returns now carry/clear the holder fields, so a
+  returned SIM cannot keep a stale subordinate.
+- On load, `amsReconcileSimMobileAssignmentHolders()` repairs existing linked
+  pairs by filling only the side that is missing holder data; it never
+  overwrites an existing value, and the network load persists the fix.
+
 ## 2026-12-08 — Argon2id password hashing and static-file hardening
 
 New passwords in **both** backends (ASP.NET API and Django) are hashed with
