@@ -2237,27 +2237,25 @@ public class AmsDb
 
         EnsureBackupFolder(projectRoot);
         var note = compressed ? "" : "SQL Server does not support compressed backups on this edition; the file is uncompressed.";
-        var path = destPath;
         try
         {
             System.IO.File.Copy(sqlFile, destPath, true);
         }
         catch (Exception copyEx)
         {
-            path = sqlFile;
-            var copyNote = "Backup completed on SQL Server, but it could not be copied into SQL-DB-Backup. "
-                + copyEx.Message + " File is at: " + sqlFile;
-            note = string.IsNullOrEmpty(note) ? copyNote : note + " " + copyNote;
+            throw new InvalidOperationException(
+                "SQL backup succeeded, but the file could not be copied into SQL-DB-Backup. "
+                + copyEx.Message + " File is at: " + sqlFile, copyEx);
         }
 
         long bytes = 0;
-        if (System.IO.File.Exists(path)) bytes = new FileInfo(path).Length;
+        if (System.IO.File.Exists(destPath)) bytes = new FileInfo(destPath).Length;
         return new
         {
             ok = true,
             fileName,
             folder = "SQL-DB-Backup",
-            path,
+            path = destPath,
             sqlPath = sqlFile,
             bytes,
             compressed,

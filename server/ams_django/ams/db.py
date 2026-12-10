@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import uuid
+from datetime import datetime
 
 import pyodbc
 
@@ -1845,6 +1846,90 @@ class AmsDb:
             import logging
 
             logging.getLogger(__name__).warning("security log write failed: %s", ex)
+
+    @staticmethod
+    def ensure_backup_folder(project_root):
+        dest_folder = os.path.abspath(os.path.join(project_root, "SQL-DB-Backup"))
+        os.makedirs(dest_folder, exist_ok=True)
+        return dest_folder
+
+    def backup_database(self, project_root):
+        dest_folder = self.ensure_backup_folder(project_root)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        file_name = "AMS-v4-0-" + stamp + ".bak"
+        dest_path = os.path.join(dest_folder, file_name)
+        conn = pyodbc.connect(self.master_conn_string, autocommit=True)
+        conn.timeout = 600
+        compressed = True
+        try:
+            cur = conn.cursor()
+            sql_dir = self._sql_backup_directory(cur)
+            sql_file = os.path.join(sql_dir, file_name)
+            sql_esc = sql_file.replace("'", "''")
+            try:
+                cur.execute(
+                    "BACKUP DATABASE [" + self.db_name + "] TO DISK = N'" + sql_esc
+                    + "' WITH COPY_ONLY, COMPRESSION, INIT;"
+                )
+            except pyodbc.Error:
+                compressed = False
+                cur.execute(
+                    "BACKUP DATABASE [" + self.db_name + "] TO DISK = N'" + sql_esc
+                    + "' WITH COPY_ONLY, INIT;"
+                )
+        finally:
+            conn.close()
+        self.ensure_backup_folder(project_root)
+        note = "" if compressed else (
+            "SQL Server does not support compressed backups on this edition; the file is uncompressed."
+        )
+        try:
+            import shutil
+            shutil.copy2(sql_file, dest_path)
+        except OSError as copy_ex:
+            raise OSError(
+                "SQL backup succeeded, but it could not be copied into SQL-DB-Backup. "
+                + str(copy_ex)
+                + " File is at: "
+                + sql_file
+            ) from copy_ex
+        bytes_len = os.path.getsize(dest_path) if os.path.isfile(dest_path) else 0
+        return {
+            "ok": True,
+            "fileName": file_name,
+            "folder": "SQL-DB-Backup",
+            "path": dest_path,
+            "sqlPath": sql_file,
+            "bytes": bytes_len,
+            "compressed": compressed,
+            "note": note,
+        }
+
+    def _sql_backup_directory(self, cur):
+        cur.execute("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000));")
+        row = cur.fetchone()
+        val = row[0] if row else None
+        if val and str(val).strip():
+            return str(val).rstrip("\\/")
+        cur.execute(
+            """
+DECLARE @dir NVARCHAR(4000);
+EXEC master.dbo.xp_instance_regread
+    N'HKEY_LOCAL_MACHINE',
+    N'Software\\Microsoft\\MSSQLServer\\MSSQLServer',
+    N'BackupDirectory',
+    @dir OUTPUT;
+SELECT @dir;
+"""
+        )
+        row = cur.fetchone()
+        val = row[0] if row else None
+        if val and str(val).strip():
+            return str(val).rstrip("\\/")
+        raise OSError(
+            "Could not resolve the SQL Server backup directory. "
+            "Check that the SQL Server service can write its default Backup folder."
+        )
 
 
 def get_db():

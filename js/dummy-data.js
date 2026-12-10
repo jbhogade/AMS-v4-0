@@ -3812,7 +3812,7 @@ const AMS_PAGE_REGISTRY = [
     { key: "accessRights",  label: "Access Rights Control Master (Supreme Root only)" },
     { key: "roleAccess",    label: "Role Access Master (Supreme Root only)" },
     { key: "log",           label: "Log Report (Super Root and Supreme Root only)" },
-    { key: "sqlBackup",     label: "SQL Database Backup (hidden until host copy works)" },
+    { key: "sqlBackup",     label: "SQL Database Backup (Super Root and Supreme Root only)" },
     { key: "report.assetLifecycle",     label: "Report: Asset Lifecycle" },
     { key: "report.assetIssue",         label: "Report: Asset Issue Form" },
     { key: "report.assetHandover",      label: "Report: Asset Handover Form" },
@@ -3867,7 +3867,7 @@ const AMS_ROLE_ACCESS_RECOMMENDED = {
     accessRights:           { "Standard User": "none", "Viewer (Read-Only)": "none", "Admin": "none", "Super Root": "none", "Supreme Root": "full" },
     roleAccess:             { "Standard User": "none", "Viewer (Read-Only)": "none", "Admin": "none", "Super Root": "none", "Supreme Root": "full" },
     log:                    { "Standard User": "none", "Viewer (Read-Only)": "none", "Admin": "none", "Super Root": "full", "Supreme Root": "full" },
-    sqlBackup:              { "Standard User": "none", "Viewer (Read-Only)": "none", "Admin": "none", "Super Root": "none", "Supreme Root": "none" },
+    sqlBackup:              { "Standard User": "none", "Viewer (Read-Only)": "none", "Admin": "none", "Super Root": "full", "Supreme Root": "full" },
     "report.assetLifecycle":    { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
     "report.assetIssue":        { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
     "report.assetHandover":     { "Standard User": "full", "Viewer (Read-Only)": "view", "Admin": "full", "Super Root": "full", "Supreme Root": "full" },
@@ -3900,7 +3900,7 @@ function amsDefaultRoleAccessMap() {
                 level = (role === "Super Root" || role === "Supreme Root") ? AMS_ACCESS_FULL : AMS_ACCESS_NONE;
             }
             if (p.key === "sqlBackup") {
-                level = AMS_ACCESS_NONE;
+                level = (role === "Super Root" || role === "Supreme Root") ? AMS_ACCESS_FULL : AMS_ACCESS_NONE;
             }
             map[role][p.key] = level;
         });
@@ -3968,7 +3968,7 @@ function amsAccessLevelForUserPage(user, registryKey) {
         if (role !== "Supreme Root") return AMS_ACCESS_NONE;
     }
     if (registryKey === "sqlBackup") {
-        return AMS_ACCESS_NONE;
+        return (role === "Super Root" || role === "Supreme Root") ? AMS_ACCESS_FULL : AMS_ACCESS_NONE;
     }
     if (registryKey === "log") {
         if (role !== "Supreme Root" && role !== "Super Root") return AMS_ACCESS_NONE;

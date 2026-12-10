@@ -41,6 +41,7 @@ const AMS_ADMIN_TABS = {
     accessRights:  "access-rights.html",
     roleAccess:    "role-access.html",
     log:           "log-report.html",
+    sqlBackup:     "sql-backup.html",
 };
 /*-------------- End of the code ----------------------------------------------*/
 
