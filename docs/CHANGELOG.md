@@ -1,5 +1,14 @@
 # AMS-v4-0 change log
 
+## 2026-12-10 — SQL database backup
+
+The SQL Database Backup tab is now visible to Super Root and Supreme Root
+in System Administrator Master. SQL Server writes the `.bak` straight into
+`SQL-DB-Backup` as `AMS-v4-0-<date-time>.bak`; the API grants the SQL
+service account temporary write access to that folder for the backup and
+revokes it afterwards, so no Program Files read is needed. Hard-refresh
+(Ctrl+F5).
+
 ## 2026-12-08 — SIM/Mobile actual-holder sync
 
 A mobile issued to a subordinate (or free-text actual user) now carries that

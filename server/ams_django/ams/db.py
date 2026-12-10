@@ -1860,12 +1860,20 @@ class AmsDb:
         dest_path = os.path.join(dest_folder, file_name)
         conn = pyodbc.connect(self.master_conn_string, autocommit=True)
         conn.timeout = 600
+        # SQL Server writes the .bak straight into SQL-DB-Backup. Its service
+        # account has no write access to the project folder by default, so grant
+        # it for the duration of the backup and revoke it in finally. This avoids
+        # reading SQL Server's Program Files Backup folder, which the API process
+        # cannot access.
+        service_account = self._try_get_sql_service_account(conn)
+        granted = False
         compressed = True
         try:
+            if service_account:
+                self._grant_folder_access(dest_folder, service_account)
+                granted = True
             cur = conn.cursor()
-            sql_dir = self._sql_backup_directory(cur)
-            sql_file = os.path.join(sql_dir, file_name)
-            sql_esc = sql_file.replace("'", "''")
+            sql_esc = dest_path.replace("'", "''")
             try:
                 cur.execute(
                     "BACKUP DATABASE [" + self.db_name + "] TO DISK = N'" + sql_esc
@@ -1878,58 +1886,78 @@ class AmsDb:
                     + "' WITH COPY_ONLY, INIT;"
                 )
         finally:
+            if granted:
+                try:
+                    self._revoke_folder_access(dest_folder, service_account)
+                except Exception:  # noqa: BLE001 - never mask the backup result
+                    pass
             conn.close()
-        self.ensure_backup_folder(project_root)
         note = "" if compressed else (
             "SQL Server does not support compressed backups on this edition; the file is uncompressed."
         )
-        try:
-            import shutil
-            shutil.copy2(sql_file, dest_path)
-        except OSError as copy_ex:
-            raise OSError(
-                "SQL backup succeeded, but it could not be copied into SQL-DB-Backup. "
-                + str(copy_ex)
-                + " File is at: "
-                + sql_file
-            ) from copy_ex
         bytes_len = os.path.getsize(dest_path) if os.path.isfile(dest_path) else 0
         return {
             "ok": True,
             "fileName": file_name,
             "folder": "SQL-DB-Backup",
             "path": dest_path,
-            "sqlPath": sql_file,
+            "sqlPath": dest_path,
             "bytes": bytes_len,
             "compressed": compressed,
             "note": note,
         }
 
-    def _sql_backup_directory(self, cur):
-        cur.execute("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000));")
-        row = cur.fetchone()
-        val = row[0] if row else None
-        if val and str(val).strip():
-            return str(val).rstrip("\\/")
-        cur.execute(
-            """
-DECLARE @dir NVARCHAR(4000);
-EXEC master.dbo.xp_instance_regread
-    N'HKEY_LOCAL_MACHINE',
-    N'Software\\Microsoft\\MSSQLServer\\MSSQLServer',
-    N'BackupDirectory',
-    @dir OUTPUT;
-SELECT @dir;
-"""
+    @staticmethod
+    def _try_get_sql_service_account(conn):
+        # Prefer the real service account (handles domain accounts). Fall back to
+        # the well-known per-instance virtual account when VIEW SERVER STATE is
+        # not granted to the API's login.
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT TOP 1 service_account FROM sys.dm_server_services "
+                "WHERE servicename LIKE 'SQL Server (%';"
+            )
+            row = cur.fetchone()
+            if row and row[0] and str(row[0]).strip():
+                return str(row[0])
+        except Exception:  # noqa: BLE001 - fall through to the derived account
+            pass
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT CAST(SERVERPROPERTY('InstanceName') AS NVARCHAR(256));")
+            row = cur.fetchone()
+            instance = row[0] if row else None
+            if instance and str(instance).strip():
+                return "NT SERVICE\\MSSQL$" + str(instance)
+            return "NT SERVICE\\MSSQLSERVER"
+        except Exception:  # noqa: BLE001
+            return None
+
+    @staticmethod
+    def _grant_folder_access(folder, account):
+        AmsDb._run_icacls(
+            folder, "/grant", account + ":(OI)(CI)M",
+            "Could not grant the SQL Server service account write access to SQL-DB-Backup.",
         )
-        row = cur.fetchone()
-        val = row[0] if row else None
-        if val and str(val).strip():
-            return str(val).rstrip("\\/")
-        raise OSError(
-            "Could not resolve the SQL Server backup directory. "
-            "Check that the SQL Server service can write its default Backup folder."
+
+    @staticmethod
+    def _revoke_folder_access(folder, account):
+        AmsDb._run_icacls(
+            folder, "/remove", account,
+            "Could not revoke the SQL Server service account access to SQL-DB-Backup.",
         )
+
+    @staticmethod
+    def _run_icacls(folder, verb, account, error):
+        import subprocess
+
+        proc = subprocess.run(
+            ["icacls", folder, verb, account],
+            capture_output=True, text=True, check=False,
+        )
+        if proc.returncode != 0:
+            raise OSError(error + " " + (proc.stderr or "").strip())
 
 
 def get_db():

@@ -249,6 +249,7 @@ someone signs in.
 - [x] Themed date picker (viewport-fixed glass calendar for every `input type="date"`)
 - [x] Actions menus under glass (card blur via `::before` so `position:fixed` stays on the viewport)
 - [x] Auto IDs = `max + 1`; import date parse (`amsParseDMY`); For Reference = direct subordinates only
+- [x] SQL database backup (Super Root / Supreme Root) - SQL Server writes the `.bak` straight into `SQL-DB-Backup` (temporary write grant to the SQL service account, revoked after)
 
 ## Code Comments Convention
 
