@@ -2,13 +2,13 @@
 #-------------- Start Code for : THEME SWITCHER (theme.js) --------------------
 #
 #  PURPOSE   : Theme dropdown (color palettes). Palettes live in themes.css.
-#              Graphite Teal is the default. Apple / macOS / iOS styles are
+#              Obsidian (glass) is the default. Apple / macOS / iOS styles are
 #              not used.
 #
 #  HOW IT WORKS :
 #    - Theme name is saved per signed-in username (ams-theme-by-user).
 #    - Login page (no session) uses the shared ams-theme key.
-#    - Nine themes. Old names map via THEME_ALIASES.
+#    - Seven glass themes. Old names map via THEME_ALIASES.
 #
 #  TO ADD A NEW THEME :
 #    1. Add the [data-theme="name"] block in css/themes.css
@@ -18,38 +18,43 @@
 
 /* ---- Available themes (must match the blocks in themes.css) ---------------- */
 const THEMES = [
-    { name: "graphite",   label: "Graphite Teal" },
-    { name: "midnight",   label: "Midnight"  },
-    { name: "slate-blue", label: "Slate Blue" },
-    { name: "forest",     label: "Forest"    },
-    { name: "plum",       label: "Plum"      },
-    { name: "gold",       label: "Dark Gold" },
-    { name: "ice",        label: "Ice"       },
-    { name: "paper",      label: "Paper"     },
-    { name: "contrast",   label: "Contrast"  }
+    { name: "obsidian", label: "Obsidian" },
+    { name: "slate",    label: "Slate"    },
+    { name: "midnight", label: "Midnight" },
+    { name: "emerald",  label: "Emerald"  },
+    { name: "amethyst", label: "Amethyst" },
+    { name: "copper",   label: "Copper"   },
+    { name: "arctic",   label: "Arctic"   }
 ];
 
 const THEME_ALIASES = {
-    "dark-grey": "graphite",
-    lite: "paper",
-    purple: "plum",
-    "dark-gold": "gold",
-    blue: "graphite",
-    platinum: "graphite",
-    obsidian: "midnight",
-    teal: "ice",
-    emerald: "forest",
-    violet: "plum",
-    wine: "gold",
-    crimson: "contrast",
-    "rose-gold": "gold",
-    amber: "gold",
-    copper: "gold"
+    graphite: "obsidian",
+    "dark-grey": "obsidian",
+    blue: "obsidian",
+    platinum: "obsidian",
+    contrast: "obsidian",
+    "slate-blue": "slate",
+    forest: "emerald",
+    plum: "amethyst",
+    violet: "amethyst",
+    gold: "copper",
+    "dark-gold": "copper",
+    wine: "copper",
+    "rose-gold": "copper",
+    amber: "copper",
+    ice: "arctic",
+    paper: "arctic",
+    lite: "arctic",
+    teal: "arctic",
+    emerald: "emerald",
+    copper: "copper",
+    obsidian: "obsidian",
+    midnight: "midnight"
 };
 
 const THEME_STORAGE_KEY = "ams-theme";
 const THEME_BY_USER_KEY = "ams-theme-by-user";
-const DEFAULT_THEME = "graphite";
+const DEFAULT_THEME = "obsidian";
 
 function amsThemeUserKey() {
     const sess = (typeof amsGetSession === "function") ? amsGetSession() : null;
