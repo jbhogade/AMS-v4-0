@@ -10,5 +10,6 @@ urlpatterns = [
     path("api/auth/users/<str:username>", views.user_detail, name="user_detail"),
     path("api/collections", views.collections_all, name="collections_all"),
     path("api/collection/<str:key>", views.collection, name="collection"),
+    path("api/backup", views.backup, name="backup"),
     path("api/health", views.health, name="health"),
 ]

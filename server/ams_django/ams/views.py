@@ -484,6 +484,35 @@ def health(request):
     return JsonResponse({"ok": True, "app": "AMS-v4-0 API", "database": "AMS-v4-0"})
 
 
+# ---- /api/backup -------------------------------------------------------------
+
+
+@require_auth
+def backup(request):
+    if request.method != "POST":
+        return HttpResponse(status=405)
+    if not is_root(request.role):
+        return JsonResponse(
+            {"error": "Only Super Root and Supreme Root can take a SQL backup."},
+            status=403,
+        )
+    try:
+        db = get_db()
+        result = db.backup_database(str(settings.FRONTEND_ROOT))
+        db.log_security_event(
+            "backup", request.username, request.username, "sql backup", _client_ip(request)
+        )
+        return JsonResponse(result)
+    except OSError as ex:
+        logger.error("SQL backup copy failed: %s", ex)
+        return JsonResponse({"error": str(ex)}, status=500)
+    except Exception as ex:  # noqa: BLE001 - never echo SQL/server details
+        logger.error("SQL backup failed: %s", ex)
+        return JsonResponse(
+            {"error": "SQL backup failed. Check the API logs for details."}, status=500
+        )
+
+
 # ---- frontend serving (same-origin, mirrors .NET UseStaticFiles) -------------
 
 # Mirror the .NET static-file guard: never expose backend sources, SQL scripts,
