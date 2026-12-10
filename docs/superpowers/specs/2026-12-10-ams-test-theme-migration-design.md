@@ -15,7 +15,7 @@ font-size control.
 ## Non-goals
 
 - No changes to the .NET API or Django backend.
-- No changes to AMS-v4-0 or AMS-v4-2.
+- No changes to AMS-v4-2 (the source of the palettes).
 - No new runtime dependency on Google Fonts (fonts are bundled locally).
 - No change to the font-size scale (sm/md/lg stays 14/16/18px).
 - No change to frozen-column JavaScript (`js/app.js`).
