@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -2212,42 +2213,51 @@ public class AmsDb
         await using var conn = new SqlConnection(GetMasterConnectionString());
         await conn.OpenAsync();
 
-        var sqlDir = await GetSqlBackupDirectoryAsync(conn);
-        var sqlFile = Path.Combine(sqlDir, fileName);
-        var sqlEsc = sqlFile.Replace("'", "''");
+        /* SQL Server writes the .bak straight into SQL-DB-Backup. Its service
+           account has no write access to the project folder by default, so grant
+           it for the duration of the backup and revoke it in finally. This
+           avoids reading SQL Server's Program Files Backup folder, which the API
+           process cannot access. */
+        var serviceAccount = await TryGetSqlServiceAccountAsync(conn);
+        var granted = false;
         var compressed = true;
-        var backupSql = "BACKUP DATABASE [" + _dbName + "] TO DISK = N'" + sqlEsc
-            + "' WITH COPY_ONLY, COMPRESSION, INIT;";
-
         try
         {
-            await using var cmd = new SqlCommand(backupSql, conn);
-            cmd.CommandTimeout = 600;
-            await cmd.ExecuteNonQueryAsync();
+            if (!string.IsNullOrWhiteSpace(serviceAccount))
+            {
+                GrantFolderAccess(destFolder, serviceAccount!);
+                granted = true;
+            }
+
+            var sqlEsc = destPath.Replace("'", "''");
+            var backupSql = "BACKUP DATABASE [" + _dbName + "] TO DISK = N'" + sqlEsc
+                + "' WITH COPY_ONLY, COMPRESSION, INIT;";
+            try
+            {
+                await using var cmd = new SqlCommand(backupSql, conn);
+                cmd.CommandTimeout = 600;
+                await cmd.ExecuteNonQueryAsync();
+            }
+            catch (SqlException)
+            {
+                compressed = false;
+                backupSql = "BACKUP DATABASE [" + _dbName + "] TO DISK = N'" + sqlEsc
+                    + "' WITH COPY_ONLY, INIT;";
+                await using var cmd = new SqlCommand(backupSql, conn);
+                cmd.CommandTimeout = 600;
+                await cmd.ExecuteNonQueryAsync();
+            }
         }
-        catch (SqlException)
+        finally
         {
-            compressed = false;
-            backupSql = "BACKUP DATABASE [" + _dbName + "] TO DISK = N'" + sqlEsc
-                + "' WITH COPY_ONLY, INIT;";
-            await using var cmd = new SqlCommand(backupSql, conn);
-            cmd.CommandTimeout = 600;
-            await cmd.ExecuteNonQueryAsync();
+            if (granted)
+            {
+                try { RevokeFolderAccess(destFolder, serviceAccount!); }
+                catch { /* best effort - never mask the backup result */ }
+            }
         }
 
-        EnsureBackupFolder(projectRoot);
         var note = compressed ? "" : "SQL Server does not support compressed backups on this edition; the file is uncompressed.";
-        try
-        {
-            System.IO.File.Copy(sqlFile, destPath, true);
-        }
-        catch (Exception copyEx)
-        {
-            throw new InvalidOperationException(
-                "SQL backup succeeded, but the file could not be copied into SQL-DB-Backup. "
-                + copyEx.Message + " File is at: " + sqlFile, copyEx);
-        }
-
         long bytes = 0;
         if (System.IO.File.Exists(destPath)) bytes = new FileInfo(destPath).Length;
         return new
@@ -2256,37 +2266,74 @@ public class AmsDb
             fileName,
             folder = "SQL-DB-Backup",
             path = destPath,
-            sqlPath = sqlFile,
+            sqlPath = destPath,
             bytes,
             compressed,
             note,
         };
     }
 
-    private static async Task<string> GetSqlBackupDirectoryAsync(SqlConnection conn)
+    private static async Task<string?> TryGetSqlServiceAccountAsync(SqlConnection conn)
     {
-        await using (var cmd = new SqlCommand(
-            "SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(4000));", conn))
+        /* Prefer the real service account (handles domain accounts). Falls back to
+           the well-known per-instance virtual account when VIEW SERVER STATE is
+           not granted to the API's login. */
+        try
         {
-            var val = await cmd.ExecuteScalarAsync() as string;
-            if (!string.IsNullOrWhiteSpace(val)) return val.TrimEnd('\\', '/');
+            await using var cmd = new SqlCommand(
+                "SELECT TOP 1 service_account FROM sys.dm_server_services WHERE servicename LIKE 'SQL Server (%';",
+                conn);
+            var account = await cmd.ExecuteScalarAsync() as string;
+            if (!string.IsNullOrWhiteSpace(account)) return account;
+        }
+        catch
+        {
+            /* fall through to the derived virtual account */
         }
 
-        await using (var cmd = new SqlCommand(@"
-DECLARE @dir NVARCHAR(4000);
-EXEC master.dbo.xp_instance_regread
-    N'HKEY_LOCAL_MACHINE',
-    N'Software\Microsoft\MSSQLServer\MSSQLServer',
-    N'BackupDirectory',
-    @dir OUTPUT;
-SELECT @dir;", conn))
+        try
         {
-            var val = await cmd.ExecuteScalarAsync() as string;
-            if (!string.IsNullOrWhiteSpace(val)) return val.TrimEnd('\\', '/');
+            await using var cmd = new SqlCommand(
+                "SELECT CAST(SERVERPROPERTY('InstanceName') AS NVARCHAR(256));", conn);
+            var instance = await cmd.ExecuteScalarAsync() as string;
+            return string.IsNullOrWhiteSpace(instance)
+                ? @"NT SERVICE\MSSQLSERVER"
+                : @"NT SERVICE\MSSQL$" + instance;
         }
+        catch
+        {
+            return null;
+        }
+    }
 
-        throw new InvalidOperationException(
-            "Could not resolve the SQL Server backup directory. Check that the SQL Server service can write its default Backup folder.");
+    private static void GrantFolderAccess(string folder, string account) =>
+        RunIcacls(folder, "/grant", account + ":(OI)(CI)M",
+            "Could not grant the SQL Server service account write access to SQL-DB-Backup.");
+
+    private static void RevokeFolderAccess(string folder, string account) =>
+        RunIcacls(folder, "/remove", account,
+            "Could not revoke the SQL Server service account access to SQL-DB-Backup.");
+
+    private static void RunIcacls(string folder, string verb, string account, string error)
+    {
+        var psi = new ProcessStartInfo("icacls")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        psi.ArgumentList.Add(folder);
+        psi.ArgumentList.Add(verb);
+        psi.ArgumentList.Add(account);
+        using var proc = Process.Start(psi)
+            ?? throw new InvalidOperationException(error);
+        var stdout = proc.StandardOutput.ReadToEndAsync();
+        var stderr = proc.StandardError.ReadToEndAsync();
+        proc.WaitForExit();
+        Task.WaitAll(stdout, stderr);
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException(error + " " + stderr.Result.Trim());
     }
 
     /* ---- Helpers ---------------------------------------------------------- */
