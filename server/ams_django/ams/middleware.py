@@ -28,7 +28,7 @@ class SecurityHeadersMiddleware:
         if "X-Content-Type-Options" not in response:
             response["X-Content-Type-Options"] = "nosniff"
         if "X-Frame-Options" not in response:
-            response["X-Frame-Options"] = "DENY"
+            response["X-Frame-Options"] = "SAMEORIGIN"
         if "Referrer-Policy" not in response:
             response["Referrer-Policy"] = "no-referrer"
         if "Cache-Control" not in response:
