@@ -1,352 +1,193 @@
 /*==============================================================================
 #-------------- Start Code for : THEME DEFINITIONS (themes.css) ----------------
 #
-#  PURPOSE   : Nine Graphite Teal palettes (AMS-Test-2 look) for the portal.
+#  PURPOSE   : Seven translucent "glass" palettes (AMS-v4-2 look) for the portal.
 #              Tokens use AMS-Test variable names so existing CSS keeps working.
 #
 #  HOW IT WORKS :
-#    - The <html> tag carries data-theme, e.g. <html data-theme="graphite">.
+#    - The <html> tag carries data-theme, e.g. <html data-theme="obsidian">.
 #    - Each theme sets the same variables to different values.
+#    - --bg-card / --bg-elevated / --bg-input are translucent (glass) so panels
+#      can blur what is behind them.
+#    - --bg-card-solid / --bg-elevated-solid are OPAQUE equivalents used only by
+#      the frozen table columns, so pinned cells never show scrolling content
+#      bleeding through.
 #
 #  THEME LIST :
-#      1.  graphite   -> DEFAULT (dark sidebar + light content, teal accent)
-#      2.  midnight   -> Very dark, indigo accent
-#      3.  slate-blue -> Dark blue-grey
-#      4.  forest     -> Dark green
-#      5.  plum       -> Dark violet
-#      6.  gold       -> Dark + gold
-#      7.  ice        -> Cool pale-blue (light)
-#      8.  paper      -> Warm light
-#      9.  contrast   -> Pure black high-contrast
+#      1.  obsidian  -> DEFAULT (dark, purple accent)
+#      2.  slate     -> Dark blue-grey
+#      3.  midnight  -> Deep indigo
+#      4.  emerald   -> Dark green
+#      5.  amethyst  -> Dark violet
+#      6.  copper    -> Dark warm copper
+#      7.  arctic    -> Light, cool blue (light)
 #
-#  Old names map in js/theme.js (dark-grey, lite, purple, dark-gold, ...).
+#  Old names map in js/theme.js (graphite, forest, plum, gold, ice, ...).
 #------------------------------------------------------------------------------*/
 
-@font-face { font-family: "Inter"; font-weight: 400; font-style: normal; font-display: swap;
-  src: url("fonts/inter-400.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 500; font-style: normal; font-display: swap;
-  src: url("fonts/inter-500.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 600; font-style: normal; font-display: swap;
-  src: url("fonts/inter-600.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 700; font-style: normal; font-display: swap;
-  src: url("fonts/inter-700.woff2") format("woff2"); }
-@font-face { font-family: "Inter"; font-weight: 800; font-style: normal; font-display: swap;
-  src: url("fonts/inter-800.woff2") format("woff2"); }
+/* ---- Bundled fonts (no Google Fonts CDN at runtime) ------------------------ */
+@font-face { font-family: "DM Sans"; font-weight: 400 700; font-style: normal; font-display: swap;
+  src: url("fonts/dm-sans-latin.woff2") format("woff2"); }
+@font-face { font-family: "Manrope"; font-weight: 500 800; font-style: normal; font-display: swap;
+  src: url("fonts/manrope-latin.woff2") format("woff2"); }
 
 /* =============================================================================
-   1) GRAPHITE TEAL  (DEFAULT)
+   1) OBSIDIAN  (DEFAULT)
    ===========================================================================*/
 :root,
-[data-theme="graphite"] {
-    --accent:         #0d9488;
-    --accent-2:       #14b8a6;
-    --accent-hover:   #14b8a6;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(13, 148, 136, 0.12);
-    --sidebar-bg:     linear-gradient(180deg, #0e1524 0%, #101a2e 100%);
-    --bg-sidebar:     #0e1524;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #f3f5f9;
-    --bg-card:        #ffffff;
-    --bg-elevated:    #f7f9fc;
-    --bg-input:       #ffffff;
-    --text-primary:   #111c30;
-    --text-secondary: #5b6b83;
-    --text-muted:     #5b6b83;
-    --border:         #e3e8f0;
-    --border-strong:  #cdd6e4;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(255, 255, 255, 0.86);
+[data-theme="obsidian"] {
+    --accent:          #a78bfa;
+    --accent-2:        #67d7cf;
+    --accent-hover:    #a78bfa;
+    --accent-ink:      #ffffff;
+    --accent-contrast: #ffffff;
+    --accent-soft:     rgba(167, 139, 250, 0.13);
+    --sidebar-bg:      #15161d;
+    --bg-sidebar:      #15161d;
+    --sidebar-text:    #9292a2;
+    --sidebar-active:  #f1f0f7;
+    --sidebar-sec:     #9292a2;
+    --bg-body:         #101116;
+    --bg-card:         rgba(29, 30, 40, 0.78);
+    --bg-card-solid:   #1d1e28;
+    --bg-elevated:     rgba(29, 30, 40, 0.78);
+    --bg-elevated-solid: #1d1e28;
+    --bg-input:        rgba(29, 30, 40, 0.78);
+    --text-primary:    #f1f0f7;
+    --text-secondary:  #9292a2;
+    --text-muted:      #9292a2;
+    --border:          rgba(255, 255, 255, 0.075);
+    --border-strong:   rgba(255, 255, 255, 0.14);
+    --shadow:          0 20px 60px rgba(0, 0, 0, 0.13);
+    --shadow-sm:       0 1px 2px rgba(16, 24, 40, 0.07);
+    --radius:          14px;
+    --radius-sm:       10px;
+    --success:         #16a34a;
+    --warning:         #d97706;
+    --danger:          #e11d48;
+    --info:            #2563eb;
+    --topbar-bg:       rgba(29, 30, 40, 0.78);
 }
 
 /* =============================================================================
-   2) MIDNIGHT
+   2) SLATE
+   ===========================================================================*/
+[data-theme="slate"] {
+    --accent:          #9fb5cc;
+    --accent-hover:    #9fb5cc;
+    --accent-soft:     rgba(159, 181, 204, 0.13);
+    --sidebar-bg:      #1b2027;
+    --bg-sidebar:      #1b2027;
+    --bg-body:         #15191e;
+    --bg-card:         rgba(34, 41, 50, 0.85);
+    --bg-card-solid:   #222932;
+    --bg-elevated:     rgba(34, 41, 50, 0.85);
+    --bg-elevated-solid: #222932;
+    --bg-input:        rgba(34, 41, 50, 0.85);
+    --topbar-bg:       rgba(34, 41, 50, 0.85);
+}
+
+/* =============================================================================
+   3) MIDNIGHT
    ===========================================================================*/
 [data-theme="midnight"] {
-    --accent:         #6366f1;
-    --accent-2:       #818cf8;
-    --accent-hover:   #818cf8;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(99, 102, 241, 0.16);
-    --sidebar-bg:     linear-gradient(180deg, #05060a, #0a0c12);
-    --bg-sidebar:     #05060a;
-    --sidebar-text:   #7c86a3;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #0b0d12;
-    --bg-card:        #12151d;
-    --bg-elevated:    #171b25;
-    --bg-input:       #171b25;
-    --text-primary:   #e7eaf3;
-    --text-secondary: #8b94ad;
-    --text-muted:     #8b94ad;
-    --border:         #232836;
-    --border-strong:  #303649;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(10, 12, 18, 0.86);
+    --accent:          #8e9dff;
+    --accent-hover:    #8e9dff;
+    --accent-soft:     rgba(142, 157, 255, 0.13);
+    --accent-2:        #64d8ec;
+    --sidebar-bg:      #10172a;
+    --bg-sidebar:      #10172a;
+    --bg-body:         #0c1020;
+    --bg-card:         rgba(19, 29, 53, 0.85);
+    --bg-card-solid:   #131d35;
+    --bg-elevated:     rgba(19, 29, 53, 0.85);
+    --bg-elevated-solid: #131d35;
+    --bg-input:        rgba(19, 29, 53, 0.85);
+    --topbar-bg:       rgba(19, 29, 53, 0.85);
 }
 
 /* =============================================================================
-   3) SLATE BLUE
+   4) EMERALD
    ===========================================================================*/
-[data-theme="slate-blue"] {
-    --accent:         #3b82f6;
-    --accent-2:       #60a5fa;
-    --accent-hover:   #60a5fa;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(59, 130, 246, 0.15);
-    --sidebar-bg:     linear-gradient(180deg, #0a0f1a, #101827);
-    --bg-sidebar:     #0a0f1a;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #0f1420;
-    --bg-card:        #151c2c;
-    --bg-elevated:    #1a2234;
-    --bg-input:       #1a2234;
-    --text-primary:   #e5eaf4;
-    --text-secondary: #8794ad;
-    --text-muted:     #8794ad;
-    --border:         #253048;
-    --border-strong:  #33415f;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(13, 18, 30, 0.86);
+[data-theme="emerald"] {
+    --accent:          #7ed2ae;
+    --accent-hover:    #7ed2ae;
+    --accent-soft:     rgba(126, 210, 174, 0.13);
+    --sidebar-bg:      #111b19;
+    --bg-sidebar:      #111b19;
+    --bg-body:         #0d1514;
+    --bg-card:         rgba(23, 39, 35, 0.85);
+    --bg-card-solid:   #172723;
+    --bg-elevated:     rgba(23, 39, 35, 0.85);
+    --bg-elevated-solid: #172723;
+    --bg-input:        rgba(23, 39, 35, 0.85);
+    --topbar-bg:       rgba(23, 39, 35, 0.85);
 }
 
 /* =============================================================================
-   4) FOREST
+   5) AMETHYST
    ===========================================================================*/
-[data-theme="forest"] {
-    --accent:         #10b981;
-    --accent-2:       #34d399;
-    --accent-hover:   #34d399;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(16, 185, 129, 0.15);
-    --sidebar-bg:     linear-gradient(180deg, #070c09, #0c130e);
-    --bg-sidebar:     #070c09;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #0e1411;
-    --bg-card:        #131b16;
-    --bg-elevated:    #182119;
-    --bg-input:       #182119;
-    --text-primary:   #e4efe7;
-    --text-secondary: #8aa392;
-    --text-muted:     #8aa392;
-    --border:         #223028;
-    --border-strong:  #2e4136;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(11, 17, 13, 0.86);
+[data-theme="amethyst"] {
+    --accent:          #d09cf2;
+    --accent-hover:    #d09cf2;
+    --accent-soft:     rgba(208, 156, 242, 0.13);
+    --sidebar-bg:      #1e1625;
+    --bg-sidebar:      #1e1625;
+    --bg-body:         #17111c;
+    --bg-card:         rgba(40, 27, 49, 0.85);
+    --bg-card-solid:   #281b31;
+    --bg-elevated:     rgba(40, 27, 49, 0.85);
+    --bg-elevated-solid: #281b31;
+    --bg-input:        rgba(40, 27, 49, 0.85);
+    --topbar-bg:       rgba(40, 27, 49, 0.85);
 }
 
 /* =============================================================================
-   5) PLUM
+   6) COPPER
    ===========================================================================*/
-[data-theme="plum"] {
-    --accent:         #8b5cf6;
-    --accent-2:       #a78bfa;
-    --accent-hover:   #a78bfa;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(139, 92, 246, 0.16);
-    --sidebar-bg:     linear-gradient(180deg, #0c0913, #130e1d);
-    --bg-sidebar:     #0c0913;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #14101d;
-    --bg-card:        #1b1526;
-    --bg-elevated:    #211a30;
-    --bg-input:       #211a30;
-    --text-primary:   #ece7f6;
-    --text-secondary: #978fbe;
-    --text-muted:     #978fbe;
-    --border:         #2c2440;
-    --border-strong:  #3a2f54;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(18, 13, 28, 0.86);
+[data-theme="copper"] {
+    --accent:          #e4a77e;
+    --accent-hover:    #e4a77e;
+    --accent-soft:     rgba(228, 167, 126, 0.13);
+    --sidebar-bg:      #211916;
+    --bg-sidebar:      #211916;
+    --bg-body:         #191311;
+    --bg-card:         rgba(46, 32, 27, 0.85);
+    --bg-card-solid:   #2e201b;
+    --bg-elevated:     rgba(46, 32, 27, 0.85);
+    --bg-elevated-solid: #2e201b;
+    --bg-input:        rgba(46, 32, 27, 0.85);
+    --topbar-bg:       rgba(46, 32, 27, 0.85);
 }
 
 /* =============================================================================
-   6) GOLD
+   7) ARCTIC  (light)
    ===========================================================================*/
-[data-theme="gold"] {
-    --accent:         #d4a017;
-    --accent-2:       #eab308;
-    --accent-hover:   #eab308;
-    --accent-ink:     #1d1503;
-    --accent-contrast:#1d1503;
-    --accent-soft:    rgba(212, 160, 23, 0.16);
-    --sidebar-bg:     linear-gradient(180deg, #070604, #0e0b07);
-    --bg-sidebar:     #070604;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #0d0b08;
-    --bg-card:        #15120c;
-    --bg-elevated:    #1b1710;
-    --bg-input:       #1b1710;
-    --text-primary:   #f1ead9;
-    --text-secondary: #a4977c;
-    --text-muted:     #a4977c;
-    --border:         #2c2618;
-    --border-strong:  #3c3524;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(14, 11, 7, 0.86);
-}
-
-/* =============================================================================
-   7) ICE  (light)
-   ===========================================================================*/
-[data-theme="ice"] {
-    --accent:         #0284c7;
-    --accent-2:       #38bdf8;
-    --accent-hover:   #38bdf8;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(2, 132, 199, 0.12);
-    --sidebar-bg:     linear-gradient(180deg, #0e2239, #14304a);
-    --bg-sidebar:     #0e2239;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #eef4fb;
-    --bg-card:        #ffffff;
-    --bg-elevated:    #f3f8fd;
-    --bg-input:       #ffffff;
-    --text-primary:   #0d2136;
-    --text-secondary: #55708c;
-    --text-muted:     #55708c;
-    --border:         #d9e5f2;
-    --border-strong:  #c1d4e8;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(255, 255, 255, 0.86);
-}
-
-/* =============================================================================
-   8) PAPER  (light)
-   ===========================================================================*/
-[data-theme="paper"] {
-    --accent:         #b45309;
-    --accent-2:       #d97706;
-    --accent-hover:   #d97706;
-    --accent-ink:     #ffffff;
-    --accent-contrast:#ffffff;
-    --accent-soft:    rgba(180, 83, 9, 0.12);
-    --sidebar-bg:     linear-gradient(180deg, #241a10, #2e2215);
-    --bg-sidebar:     #241a10;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #f7f3ec;
-    --bg-card:        #fffdf9;
-    --bg-elevated:    #faf6ee;
-    --bg-input:       #fffdf9;
-    --text-primary:   #291f14;
-    --text-secondary: #7a6a52;
-    --text-muted:     #7a6a52;
-    --border:         #e8dfcd;
-    --border-strong:  #d6c8ab;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(255, 253, 249, 0.86);
-}
-
-/* =============================================================================
-   9) CONTRAST
-   ===========================================================================*/
-[data-theme="contrast"] {
-    --accent:         #facc15;
-    --accent-2:       #fde047;
-    --accent-hover:   #fde047;
-    --accent-ink:     #000000;
-    --accent-contrast:#000000;
-    --accent-soft:    rgba(250, 204, 21, 0.14);
-    --sidebar-bg:     linear-gradient(180deg, #000, #050505);
-    --bg-sidebar:     #000000;
-    --sidebar-text:   #9fb0cc;
-    --sidebar-active: #ffffff;
-    --sidebar-sec:    #5e7396;
-    --bg-body:        #000000;
-    --bg-card:        #0a0a0a;
-    --bg-elevated:    #121212;
-    --bg-input:       #121212;
-    --text-primary:   #ffffff;
-    --text-secondary: #b3b3b3;
-    --text-muted:     #b3b3b3;
-    --border:         #2a2a2a;
-    --border-strong:  #3d3d3d;
-    --shadow:         0 1px 2px rgba(16, 24, 40, 0.05), 0 10px 28px -12px rgba(16, 24, 40, 0.14);
-    --shadow-sm:      0 1px 2px rgba(16, 24, 40, 0.07);
-    --radius:         14px;
-    --radius-sm:      10px;
-    --success:        #16a34a;
-    --warning:        #d97706;
-    --danger:         #e11d48;
-    --info:           #2563eb;
-    --topbar-bg:      rgba(0, 0, 0, 0.9);
+[data-theme="arctic"] {
+    --accent:          #526fa8;
+    --accent-2:        #258d91;
+    --accent-hover:    #526fa8;
+    --accent-ink:      #ffffff;
+    --accent-contrast: #ffffff;
+    --accent-soft:     rgba(82, 111, 168, 0.13);
+    --sidebar-bg:      #f3f6fa;
+    --bg-sidebar:      #f3f6fa;
+    --sidebar-text:    #647184;
+    --sidebar-active:  #27313e;
+    --sidebar-sec:     #647184;
+    --bg-body:         #e8edf2;
+    --bg-card:         rgba(255, 255, 255, 0.85);
+    --bg-card-solid:   #ffffff;
+    --bg-elevated:     rgba(255, 255, 255, 0.85);
+    --bg-elevated-solid: #ffffff;
+    --bg-input:        rgba(255, 255, 255, 0.85);
+    --text-primary:    #27313e;
+    --text-secondary:  #647184;
+    --text-muted:      #647184;
+    --border:          rgba(38, 54, 75, 0.094);
+    --border-strong:   rgba(38, 54, 75, 0.18);
+    --shadow:          0 20px 60px rgba(30, 41, 59, 0.12);
+    --topbar-bg:       rgba(255, 255, 255, 0.85);
 }
 
 /*------------------------------------------------------------------------------

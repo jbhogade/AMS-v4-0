@@ -39,7 +39,7 @@ html[data-font-size="lg"] { font-size: 18px; }
 
 /* Body uses the theme variables so every theme "just works" */
 body {
-    font-family: "Inter", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: "DM Sans", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     background-color: var(--bg-body);
     color: var(--text-primary);
     line-height: 1.45;
@@ -52,7 +52,7 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { color: var(--accent-hover); text-decoration: underline; }
 
-h1, h2, h3, h4, h5, h6 { font-weight: 600; line-height: 1.25; }
+h1, h2, h3, h4, h5, h6 { font-family: "Manrope", "DM Sans", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-weight: 600; line-height: 1.25; }
 
 /* Scrollbars tinted to match the theme */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -357,8 +357,8 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
     gap: 14px;
     padding: 10px 22px;
     background: var(--topbar-bg, var(--bg-card));
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--border);
     position: sticky;
     top: 0;
@@ -570,6 +570,10 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
 /* =============================================================================
    5) CARDS & KPI CARDS
    ===========================================================================*/
+/* NOTE: do NOT put backdrop-filter on .card. It would make the card a
+   containing block for position:fixed descendants, trapping the row Actions
+   menu (anchored to the viewport in js/layout.js) inside the card and
+   mispositioning it. Translucent background alone gives the glass look. */
 .card {
     background-color: var(--bg-card);
     border: 1px solid var(--border);
@@ -714,7 +718,7 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
 .table.ams-freeze th.ams-freeze-right,
 .table.ams-freeze td.ams-freeze-right {
     position: sticky;
-    background: var(--bg-card);
+    background: var(--bg-card-solid, var(--bg-card));
     background-clip: padding-box;
 }
 
@@ -722,11 +726,12 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
     position: sticky;
     top: 0;
     z-index: 3;
+    background: var(--bg-elevated-solid, var(--bg-elevated));
 }
 
 .table.ams-freeze thead th.ams-freeze-left,
 .table.ams-freeze thead th.ams-freeze-right {
-    background: var(--bg-elevated);
+    background: var(--bg-elevated-solid, var(--bg-elevated));
 }
 
 .table.ams-freeze th.ams-freeze-left,
@@ -1204,6 +1209,8 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
     border: 1px solid var(--border);
     border-radius: 14px;
     box-shadow: var(--shadow);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     width: 100%;
     max-width: 560px;
     display: flex;
@@ -1247,6 +1254,15 @@ body.sidebar-collapsed.sidebar-peek .sidebar-nav-label::after {
     gap: 10px;
     padding: 14px 20px;
     border-top: 1px solid var(--border);
+}
+
+/* Floating surfaces (dropdowns, popovers, notification panel) use the
+   translucent glass tokens, so blur whatever sits behind them for legibility. */
+.notif-bell-panel,
+.quickadd-popover,
+.actions-menu {
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
 }
 
 /* Mark required form labels with a red asterisk */
