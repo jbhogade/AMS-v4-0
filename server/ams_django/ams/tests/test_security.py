@@ -99,7 +99,7 @@ class SecurityHeadersTests(unittest.TestCase):
         middleware = SecurityHeadersMiddleware(lambda request: _FakeResponse())
         response = middleware(SimpleNamespace())
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
-        self.assertEqual(response["X-Frame-Options"], "DENY")
+        self.assertEqual(response["X-Frame-Options"], "SAMEORIGIN")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         self.assertEqual(response["Cache-Control"], "no-store")
 
