@@ -62,7 +62,7 @@ AMS-v4-0/                       <- live portal (SQL Server database AMS-v4-0)
 ├── database/AMS-v4-0.sql      <- SSMS setup script (idempotent)
 ├── database/Setup-AMS-v4-0.bat<- sqlcmd setup script (Windows)
 ├── css/
-│   ├── themes.css          <- 9 Graphite Teal palettes (Graphite Teal default)
+│   ├── themes.css          <- 7 glass palettes + bundled DM Sans/Manrope (Obsidian default)
 │   ├── ui-styles.css       <- unused leftover (not linked; Apple/macOS styles removed)
 │   ├── main.css            <- shared layout & components (incl. font-size attr)
 │   ├── dashboard.css       <- dashboard-only styles
@@ -78,7 +78,7 @@ AMS-v4-0/                       <- live portal (SQL Server database AMS-v4-0)
 │   └── settings.css        <- Settings page tab strip, theme gallery, stat rows
 ├── js/
 │   ├── dummy-data.js       <- DB/API layer + in-memory cache + helpers
-│   ├── theme.js            <- Theme dropdown (per-user map; Graphite Teal default)
+│   ├── theme.js            <- Theme dropdown (per-user map; Obsidian default)
 │   ├── login.js            <- login submit + session + first-login Theme seed
 │   ├── app.js              <- shared helpers (escape, badges, formatting)
 │   ├── layout.js           <- sidebar + header; per-user sidebar Show/Hide pin
@@ -188,34 +188,37 @@ the self-signed cert; click Advanced, then Continue. Do not run HTTP and
 HTTPS on the same port at the same time.
 
 Sign in, then use the Theme dropdown (top-right, also on the login page).
-Default Theme is **Graphite Teal**. Theme and desktop sidebar Show/Hide are
+Default Theme is **Obsidian** (glass). Theme and desktop sidebar Show/Hide are
 stored per signed-in username. Apple / macOS / iOS / iPadOS Style UI is removed.
 
 ## Themes
 
-One Theme dropdown. Nine palettes. Default is **Graphite Teal**. Old saved
-names map in `js/theme.js` (`dark-grey` -> graphite, `lite` -> paper,
-`purple` -> plum, `dark-gold` -> gold, plus older aliases). Signed-in users
-keep their own Theme and sidebar pin (`ams-theme-by-user`,
-`ams-sidebar-show-by-user`). Login uses the shared Theme picker until
-someone signs in.
+One Theme dropdown. Seven glass palettes. Default is **Obsidian**. Old saved
+names map in `js/theme.js` (`graphite` -> obsidian, `forest` -> emerald,
+`plum` -> amethyst, `gold` -> copper, `ice`/`paper` -> arctic, plus older
+aliases). Signed-in users keep their own Theme and sidebar pin
+(`ams-theme-by-user`, `ams-sidebar-show-by-user`). Login uses the shared Theme
+picker until someone signs in.
 
-| Theme         | Type  | Notes                                      |
-| ------------- | ----- | ------------------------------------------ |
-| Graphite Teal | mixed | **Default** (dark sidebar, light content)  |
-| Midnight      | dark  | Very dark, high contrast                   |
-| Slate Blue    | dark  | Corporate blue-grey                        |
-| Forest        | dark  | Dark green                                 |
-| Plum          | dark  | Dark purple                                |
-| Dark Gold     | dark  | Warm gold accent                           |
-| Ice           | light | Cool pale-blue                             |
-| Paper         | light | Warm light                                 |
-| Contrast      | dark  | Pure black high-contrast                   |
+Panels are translucent with a `backdrop-filter` blur; the frozen table columns
+(first two + Actions) use opaque `--bg-card-solid` / `--bg-elevated-solid`
+tokens so pinned cells stay readable while scrolling. Typography is DM Sans
+(body) and Manrope (headings), bundled locally in `css/fonts/`.
+
+| Theme    | Type  | Accent  | Notes                        |
+| -------- | ----- | ------- | ---------------------------- |
+| Obsidian | dark  | #a78bfa | **Default** (glass, purple)  |
+| Slate    | dark  | #9fb5cc | Blue-grey                    |
+| Midnight | dark  | #8e9dff | Deep indigo                  |
+| Emerald  | dark  | #7ed2ae | Green                        |
+| Amethyst | dark  | #d09cf2 | Violet                       |
+| Copper   | dark  | #e4a77e | Warm copper                  |
+| Arctic   | light | #526fa8 | Cool blue (light)            |
 
 ## Build Roadmap (step by step)
 
 - [x] Project setup + folder structure
-- [x] Theme system (9 themes, Graphite Teal default)
+- [x] Theme system (7 glass themes, Obsidian default)
 - [x] Shared layout (sidebar + header)
 - [x] Dashboard page (dummy data)
 - [x] Employee Master (AMS IDs, assets owned/team, Issue & Handover forms, Exit with facility check-off + immutable exit snapshot)
@@ -244,7 +247,7 @@ someone signs in.
 - [x] SIM Card Master (`pages/sim-cards.html` + `js/sim-cards.js`) - a separate record type for mobile SIM cards issued to employees, mirroring the Asset Master: auto SIM ID (`SIM-000001`), ICCID/serial, mobile number, operator + plan pick-lists, status (In Store / Issued / Blocked / Retired), assign/reassign/return/block/retire with lifecycle history in the View modal, stock summary tiles, search + status filter, CSV Template/Export/Import, and a DB-backed `simCards` collection (server whitelist updated)
 - [x] Department / Designation Master sync fix - the Department & Designation Masters now reflect lookups created anywhere in the system (Employee form quick-add, bulk Employee import, Import Report quick-add) instead of dropping them on the next page load: departments/designations live in ONE unified view across the hardcoded seeds and the DB-backed masters, every mutation persists to SQL Server, the Employee import reference check accepts lookups from either source, and newly imported employees register their department/designation into both masters automatically
 - [x] Mobile Master (`pages/mobiles.html` + `js/mobiles.js`) - phones / handhelds with SIM link via `amsAssetId`
-- [x] Graphite Teal appearance (9 palettes, Graphite Teal default; Apple/macOS Style UI removed; split login)
+- [x] Glass appearance (7 glass palettes, Obsidian default; DM Sans/Manrope typography; Apple/macOS Style UI removed; split login)
 - [x] Per-user Theme and desktop sidebar Show/Hide (keyed by signed-in username)
 - [x] Themed date picker (viewport-fixed glass calendar for every `input type="date"`)
 - [x] Actions menus under glass (card blur via `::before` so `position:fixed` stays on the viewport)
