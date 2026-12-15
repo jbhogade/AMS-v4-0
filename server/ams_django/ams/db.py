@@ -124,6 +124,16 @@ BEGIN
     );
 END;
 
+IF OBJECT_ID(N'dbo.ams_revoked_tokens', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_revoked_tokens (
+        jti         NVARCHAR(64)  NOT NULL PRIMARY KEY,
+        username    NVARCHAR(100) NULL,
+        expires_at  DATETIME2     NOT NULL,
+        revoked_at  DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+
 IF OBJECT_ID(N'dbo.ams_collections', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.ams_collections (
@@ -1071,6 +1081,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_activity_log_time
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_security_log_time' AND object_id = OBJECT_ID(N'dbo.ams_security_log'))
     AND OBJECT_ID(N'dbo.ams_security_log', N'U') IS NOT NULL
     CREATE INDEX IX_ams_security_log_time ON dbo.ams_security_log(event_time);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_revoked_tokens_expiry' AND object_id = OBJECT_ID(N'dbo.ams_revoked_tokens'))
+    AND OBJECT_ID(N'dbo.ams_revoked_tokens', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_revoked_tokens_expiry ON dbo.ams_revoked_tokens(expires_at);
 """
 
 SEED_USERS = [
@@ -1825,6 +1838,46 @@ class AmsDb:
                 "WHERE username = ?;",
                 [username],
             )
+        finally:
+            conn.close()
+
+    # ---- per-token revocation (logout) -----------------------------------
+    def revoke_token(self, jti, username, expires_at):
+        """Record one token id as revoked, so only that session logs out.
+
+        Logout must not bump the user-wide token_version: that would sign the
+        user out on every other tab/device too.
+        """
+        if not jti:
+            return
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_revoked_tokens WHERE jti = ?;",
+                [jti],
+            )
+            self.exec(
+                conn,
+                "INSERT INTO dbo.ams_revoked_tokens (jti, username, expires_at) "
+                "VALUES (?, ?, ?);",
+                [jti, username or "", expires_at],
+            )
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_revoked_tokens WHERE expires_at < SYSUTCDATETIME();",
+            )
+        finally:
+            conn.close()
+
+    def is_token_revoked(self, jti):
+        if not jti:
+            return False
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT 1 FROM dbo.ams_revoked_tokens WHERE jti = ?;", [jti])
+            return cur.fetchone() is not None
         finally:
             conn.close()
 
