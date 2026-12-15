@@ -101,13 +101,91 @@ function amsHref(rootPath) {
     const p = String(rootPath || "").replace(/^\//, "");
     return (amsInPagesFolder() ? "../" : "") + p;
 }
+let AMS_NAVIGATING_AWAY = false;
 function amsLoginRedirect() {
+    /* Intentional navigation (e.g. logout / session expired): don't let the
+       in-flight-save unload guard block it with a "leave site?" prompt. */
+    AMS_NAVIGATING_AWAY = true;
     window.location.replace(amsHref("login.html"));
+}
+
+/* ---- token lifetime / silent refresh --------------------------------------
+   The JWT carries an "exp" claim. Rather than let an active session die mid-
+   edit (the old behaviour: a 401 during a save cleared the session and threw
+   the user's change away), we refresh shortly before expiry and retry a single
+   time on 401. Logout now revokes only the caller's own token, so refreshing
+   here never disturbs the user's other tabs/devices. --------------------------- */
+function amsDecodeJwtPayload(token) {
+    try {
+        const part = String(token || "").split(".")[1];
+        if (!part) return null;
+        const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = b64 + "===".slice((b64.length + 3) % 4);
+        const json = decodeURIComponent(escape(atob(padded)));
+        return JSON.parse(json);
+    } catch (e) {
+        return null;
+    }
+}
+
+/* Milliseconds until the current session token expires (0 when unknown). */
+function amsSessionMsUntilExpiry() {
+    const sess = amsGetSession();
+    if (!sess || !sess.token) return 0;
+    const claims = amsDecodeJwtPayload(sess.token);
+    if (!claims || !claims.exp) return 0;
+    return (claims.exp * 1000) - Date.now();
+}
+
+let AMS_TOKEN_REFRESH_PROMISE = null;
+/* Exchange the current token for a fresh one. Concurrent callers share one
+   in-flight request. Uses raw fetch to avoid recursing through amsApiFetch. */
+function amsRefreshSessionToken() {
+    if (AMS_TOKEN_REFRESH_PROMISE) return AMS_TOKEN_REFRESH_PROMISE;
+    const sess = amsGetSession();
+    if (!sess || !sess.token) return Promise.resolve(false);
+    AMS_TOKEN_REFRESH_PROMISE = fetch(AMS_API_BASE + "/api/auth/refresh", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + sess.token }
+    }).then(async function (res) {
+        if (!res.ok) return false;
+        let body = null;
+        try { body = await res.json(); } catch (e) { body = null; }
+        if (body && body.token) {
+            amsUpdateSession({ token: body.token });
+            return true;
+        }
+        return false;
+    }).catch(function () { return false; })
+      .then(function (ok) { AMS_TOKEN_REFRESH_PROMISE = null; return ok; });
+    return AMS_TOKEN_REFRESH_PROMISE;
+}
+
+/* Refresh proactively when the token is within REFRESH_LEAD_MS of expiry, then
+   reschedule. Keeps a long-open, actively-used tab logged in indefinitely. */
+const AMS_REFRESH_LEAD_MS = 5 * 60 * 1000; /* 5 minutes */
+let AMS_TOKEN_REFRESH_TIMER = null;
+function amsScheduleTokenRefresh() {
+    if (AMS_TOKEN_REFRESH_TIMER) { clearTimeout(AMS_TOKEN_REFRESH_TIMER); AMS_TOKEN_REFRESH_TIMER = null; }
+    const msLeft = amsSessionMsUntilExpiry();
+    if (msLeft <= 0) return;
+    const due = Math.max(30 * 1000, msLeft - AMS_REFRESH_LEAD_MS);
+    AMS_TOKEN_REFRESH_TIMER = setTimeout(async function () {
+        AMS_TOKEN_REFRESH_TIMER = null;
+        const ok = await amsRefreshSessionToken();
+        if (ok) amsScheduleTokenRefresh();
+        else amsScheduleTokenRefresh(); /* retry later; a real expiry still logs out */
+    }, due);
 }
 
 /* ---- core API client ------------------------------------------------------- */
 async function amsApiFetch(path, opts) {
     opts = opts || {};
+    const isAuthCall = /\/api\/auth\/(?:login|refresh)(?:\?|$)/.test(String(path || ""));
+    /* Refresh shortly before expiry so the common case never even sees a 401. */
+    if (!isAuthCall && amsSessionMsUntilExpiry() > 0 && amsSessionMsUntilExpiry() < 60 * 1000) {
+        await amsRefreshSessionToken();
+    }
     opts.headers = Object.assign({}, opts.headers || {});
     const sess = amsGetSession();
     if (sess && sess.token) opts.headers["Authorization"] = "Bearer " + sess.token;
@@ -120,6 +198,18 @@ async function amsApiFetch(path, opts) {
         res = await fetch(AMS_API_BASE + path, opts);
     } catch (e) {
         throw new Error("Cannot reach the AMS-v4-0 API. Start server\\AMS.API (dotnet run) and refresh.");
+    }
+    /* One transparent retry after a silent refresh: an expired-but-refreshable
+       token recovers instead of aborting (and discarding) the caller's write. */
+    if (res.status === 401 && !isAuthCall && !opts.skipAuthRedirect && !opts._retriedAuth) {
+        const refreshed = await amsRefreshSessionToken();
+        if (refreshed) {
+            const retryOpts = Object.assign({}, opts, { _retriedAuth: true });
+            const s2 = amsGetSession();
+            retryOpts.headers = Object.assign({}, opts.headers);
+            if (s2 && s2.token) retryOpts.headers["Authorization"] = "Bearer " + s2.token;
+            return amsApiFetch(path, retryOpts);
+        }
     }
     if (res.status === 401) {
         const skipRedirect = !!(opts.skipAuthRedirect || /\/api\/auth\/login(?:\?|$)/.test(String(path || "")));
@@ -450,13 +540,48 @@ function amsWritesBlocked() {
 }
 
 /* Persist an array collection back to SQL Server (wholesale replace). */
+/* Wholesale-replace save with a durability safety net.
+
+   The snapshot is stashed to localStorage BEFORE the PUT and cleared only on
+   success. If the PUT fails - or the tab navigates / refreshes mid-flight -
+   the edit survives and is replayed after the next successful login, so it can
+   never be silently lost. The owner is captured up front because a hard 401
+   clears the session inside amsApiFetch before the catch block runs. */
+async function amsPersistCollection(putPath, owner, storageKey, snapshot, key) {
+    AMS_DB_INFLIGHT_SAVES += 1;
+    try {
+        await amsApiPut(putPath, snapshot);
+    } catch (e) {
+        amsStashPendingWrite(owner, key, snapshot);
+        if (typeof amsToast === "function") {
+            amsToast("Save failed: " + e.message + " Your change is kept and will retry automatically.", "danger");
+        }
+        throw e;
+    } finally {
+        AMS_DB_INFLIGHT_SAVES = Math.max(0, AMS_DB_INFLIGHT_SAVES - 1);
+    }
+    /* Only drop the stash if it still holds the payload we just persisted - a
+       newer concurrent save may have replaced it, and that must survive. */
+    try {
+        const cur = JSON.parse(localStorage.getItem(storageKey) || "null");
+        const same = cur && JSON.stringify(cur.payload) === JSON.stringify(snapshot);
+        if (same) amsClearPendingWrite(storageKey);
+    } catch (e) { amsClearPendingWrite(storageKey); }
+    amsInvalidateCollectionsCache();
+}
+
 async function amsDbSave(key) {
     if (amsWritesBlocked()) return;
     const getter = AMS_COLLECTIONS[key];
     if (!getter) return;
-    try { await amsApiPut("/api/collection/" + key, getter()); }
-    catch (e) { amsToast("Save failed: " + e.message, "danger"); throw e; }
-    amsInvalidateCollectionsCache();
+    const snapshot = getter();
+    const sess = amsGetSession();
+    const owner = sess && sess.username;
+    const storageKey = amsPendingWriteKey(owner, key);
+    /* Write-ahead: record the intended payload before sending so a mid-flight
+       navigation cannot drop it. Removed again on success. */
+    amsStashPendingWrite(owner, key, snapshot);
+    await amsPersistCollection("/api/collection/" + key, owner, storageKey, snapshot, key);
 }
 
 /* Persist a document collection (object) back to SQL Server. */
@@ -464,9 +589,12 @@ async function amsDbSaveDoc(key) {
     if (amsWritesBlocked() && key !== "roleAccess") return;
     const getter = AMS_DOC_COLLECTIONS[key];
     if (!getter) return;
-    try { await amsApiPut("/api/collection/" + key, getter()); }
-    catch (e) { amsToast("Save failed: " + e.message, "danger"); throw e; }
-    amsInvalidateCollectionsCache();
+    const snapshot = getter();
+    const sess = amsGetSession();
+    const owner = sess && sess.username;
+    const storageKey = amsPendingWriteKey(owner, key);
+    amsStashPendingWrite(owner, key, snapshot);
+    await amsPersistCollection("/api/collection/" + key, owner, storageKey, snapshot, key);
 }
 
 /* Persist whichever collection owns the given array reference (used by the
@@ -496,12 +624,87 @@ function amsDbSavesSuspended() { return AMS_DB_SAVE_SUSPEND > 0; }
 function amsDbSaveAsync(key) {
     amsInvalidateLookupCaches();
     if (!amsDbIsReady() || AMS_DB_SAVE_SUSPEND > 0) return;
-    amsDbSave(key).catch(() => {});
+    amsDbSave(key).catch(function () { /* amsDbSave already stashed + toasted */ });
 }
 function amsDbSaveDocAsync(key) {
     if (!amsDbIsReady() || AMS_DB_SAVE_SUSPEND > 0) return;
-    amsDbSaveDoc(key).catch(() => {});
+    amsDbSaveDoc(key).catch(function () { /* amsDbSaveDoc already stashed + toasted */ });
 }
+
+/* ---- durable pending-write stash -----------------------------------------
+   A wholesale PUT can fail because the session truly died (token past its
+   refresh window, e.g. the laptop slept for hours) or the API is briefly
+   unreachable. Rather than silently discard the user's edit, snapshot the
+   collection to localStorage so the next successful load (after re-login)
+   replays it. This is the safety net behind the proactive token refresh. ---- */
+const AMS_PENDING_WRITE_PREFIX = "ams_pending_write_v1:";
+
+function amsPendingWriteKey(username, key) {
+    return AMS_PENDING_WRITE_PREFIX + String(username || "anon").toLowerCase() + ":" + key;
+}
+
+function amsStashPendingWrite(username, key, payload) {
+    try {
+        localStorage.setItem(amsPendingWriteKey(username, key),
+            JSON.stringify({ at: Date.now(), payload: payload }));
+    } catch (e) { /* storage full / unavailable - best effort */ }
+}
+
+function amsPendingWriteKeysFor(username) {
+    const prefix = AMS_PENDING_WRITE_PREFIX + String(username || "anon").toLowerCase() + ":";
+    const keys = [];
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.indexOf(prefix) === 0) keys.push(k);
+        }
+    } catch (e) { /* storage unavailable */ }
+    return keys;
+}
+
+function amsClearPendingWrite(storageKey) {
+    try { localStorage.removeItem(storageKey); } catch (e) { /* ignore */ }
+}
+
+/* Re-send any stashed writes for the signed-in user, then clear each on success.
+   Runs once after the collections load so a recovered session keeps edits that
+   failed while it was logged out. */
+async function amsReplayPendingWrites() {
+    const sess = amsGetSession();
+    if (!sess || !sess.username) return;
+    const keys = amsPendingWriteKeysFor(sess.username);
+    for (const storageKey of keys) {
+        const key = storageKey.split(":").pop();
+        if (!AMS_COLLECTIONS[key] && !AMS_DOC_COLLECTIONS[key]) { amsClearPendingWrite(storageKey); continue; }
+        let payload = null;
+        try { payload = JSON.parse(localStorage.getItem(storageKey) || "null"); } catch (e) { payload = null; }
+        if (!payload || payload.payload === undefined) { amsClearPendingWrite(storageKey); continue; }
+        try {
+            await amsApiPut("/api/collection/" + key, payload.payload);
+            amsClearPendingWrite(storageKey);
+            if (typeof amsToast === "function") amsToast("Recovered unsaved change to " + key + ".", "success");
+        } catch (e) {
+            /* Still failing (offline / still unauthorized) - keep it for next time. */
+            return;
+        }
+    }
+}
+
+/* ---- unload guard --------------------------------------------------------
+   Warn before leaving while a save is still in flight, so a fast refresh
+   cannot abort the PUT that carries the user's edit. ------------------------- */
+let AMS_DB_INFLIGHT_SAVES = 0;
+(function amsInstallUnloadGuard() {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    window.addEventListener("beforeunload", function (e) {
+        if (AMS_NAVIGATING_AWAY) return;
+        if (AMS_DB_INFLIGHT_SAVES > 0) {
+            e.preventDefault();
+            e.returnValue = "Saving... please wait a moment before leaving.";
+            return e.returnValue;
+        }
+    });
+})();
 
 /* Converts stored ISO date (yyyy-mm-dd) to dd-mm-yyyy for display in the UI.
    Non-ISO stored values (Excel import leftovers) are normalised first. */
@@ -4530,7 +4733,14 @@ function getEmployeeSummary() {
 (function amsKickOffDbLoad() {
     try {
         if (typeof amsGetSession === "function" && amsGetSession()) {
-            amsDbLoadAll().catch(() => {});
+            /* Keep the session alive while the tab stays open. */
+            if (typeof amsScheduleTokenRefresh === "function") amsScheduleTokenRefresh();
+            amsDbLoadAll()
+                .then(function () {
+                    /* Replay any edit stashed while a previous save failed. */
+                    if (typeof amsReplayPendingWrites === "function") return amsReplayPendingWrites();
+                })
+                .catch(() => {});
         }
     } catch (e) { /* ignore - normal page init will retry */ }
 })();

@@ -8,6 +8,7 @@ server/AMS.API/Controllers so the frontend is fully interchangeable between the
 import json
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 import pyodbc
@@ -67,6 +68,7 @@ def require_auth(view):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         request.username = claims.get("nameidentifier") or claims.get("sub") or ""
         request.role = claims.get("role", "")
+        request.claims = claims
         try:
             db = get_db()
             user = db.find_user(request.username)
@@ -75,6 +77,11 @@ def require_auth(view):
         try:
             token_version = int(claims.get("token_version"))
         except (TypeError, ValueError):
+            return JsonResponse({"error": "Unauthorized."}, status=401)
+        # Logout revokes only the caller's own token (its jti); the user-wide
+        # token_version still guards password changes / admin resets.
+        jti = claims.get("jti")
+        if jti and db.is_token_revoked(jti):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         if (
             user is None
@@ -202,13 +209,37 @@ def logout(request):
         return HttpResponse(status=405)
     try:
         db = get_db()
-        db.bump_token_version(request.username)
+        claims = getattr(request, "claims", {}) or {}
+        jti = claims.get("jti")
+        exp = claims.get("exp")
+        if exp:
+            expires_at = datetime.fromtimestamp(int(exp), tz=timezone.utc)
+        else:
+            expires_at = datetime.now(tz=timezone.utc) + timedelta(
+                minutes=getattr(settings, "JWT_EXPIRY_MINUTES", 480)
+            )
+        # Revoke only this token so the user's other tabs/devices stay signed in.
+        db.revoke_token(jti, request.username, expires_at)
     except pyodbc.Error:
         return _db_error()
     db.log_security_event(
         "logout", request.username, request.username, None, _client_ip(request)
     )
     return JsonResponse({"ok": True})
+
+
+@require_auth
+def refresh(request):
+    """Exchange a still-valid token for a fresh one with a renewed expiry."""
+    if request.method != "POST":
+        return HttpResponse(status=405)
+    user = request.user
+    name = user["display_name"] or user["linked_employee"] or user["username"]
+    token = crypto.create_token(
+        user["username"], user["role"], name, settings,
+        token_version=user.get("token_version") or 0,
+    )
+    return JsonResponse({"token": token})
 
 
 @require_auth
