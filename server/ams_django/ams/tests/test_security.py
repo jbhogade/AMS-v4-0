@@ -127,5 +127,18 @@ class TokenVersionClaimTests(unittest.TestCase):
         self.assertEqual(claims["token_version"], 0)
 
 
+class TokenJtiTests(unittest.TestCase):
+    def test_caller_supplied_jti_is_embedded(self):
+        token = crypto.create_token("alice", "Admin", "Alice", CONFIG, jti="fixed-jti-1")
+        claims = crypto.validate_token(token, CONFIG)
+        self.assertEqual(claims["jti"], "fixed-jti-1")
+
+    def test_jti_defaults_to_unique_value(self):
+        a = crypto.validate_token(crypto.create_token("alice", "Admin", "Alice", CONFIG), CONFIG)
+        b = crypto.validate_token(crypto.create_token("alice", "Admin", "Alice", CONFIG), CONFIG)
+        self.assertTrue(a["jti"])
+        self.assertNotEqual(a["jti"], b["jti"])
+
+
 if __name__ == "__main__":
     unittest.main()

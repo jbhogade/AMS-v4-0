@@ -140,12 +140,12 @@ def looks_like_password_hash(value) -> bool:
         return False
 
 
-def create_token(username: str, role: str, name: str, config, token_version: int = 0) -> str:
+def create_token(username: str, role: str, name: str, config, token_version: int = 0, jti: str | None = None) -> str:
     """HS256 token with the same claims as AuthController.CreateToken."""
     now = datetime.now(tz=timezone.utc)
     claims = {
         "sub": username,
-        "jti": str(uuid.uuid4()),
+        "jti": jti or str(uuid.uuid4()),
         "nameidentifier": username,
         "role": role,
         "name": name,

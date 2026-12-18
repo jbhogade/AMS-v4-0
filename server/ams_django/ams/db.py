@@ -124,13 +124,14 @@ BEGIN
     );
 END;
 
-IF OBJECT_ID(N'dbo.ams_revoked_tokens', N'U') IS NULL
+IF OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NULL
 BEGIN
-    CREATE TABLE dbo.ams_revoked_tokens (
+    CREATE TABLE dbo.ams_user_sessions (
         jti         NVARCHAR(64)  NOT NULL PRIMARY KEY,
-        username    NVARCHAR(100) NULL,
+        username    NVARCHAR(100) NOT NULL,
         expires_at  DATETIME2     NOT NULL,
-        revoked_at  DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
+        revoked_at  DATETIME2     NULL,
+        created_at  DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME()
     );
 END;
 
@@ -1081,9 +1082,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_activity_log_time
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_security_log_time' AND object_id = OBJECT_ID(N'dbo.ams_security_log'))
     AND OBJECT_ID(N'dbo.ams_security_log', N'U') IS NOT NULL
     CREATE INDEX IX_ams_security_log_time ON dbo.ams_security_log(event_time);
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_revoked_tokens_expiry' AND object_id = OBJECT_ID(N'dbo.ams_revoked_tokens'))
-    AND OBJECT_ID(N'dbo.ams_revoked_tokens', N'U') IS NOT NULL
-    CREATE INDEX IX_ams_revoked_tokens_expiry ON dbo.ams_revoked_tokens(expires_at);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_user_sessions_expiry' AND object_id = OBJECT_ID(N'dbo.ams_user_sessions'))
+    AND OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_user_sessions_expiry ON dbo.ams_user_sessions(expires_at);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_user_sessions_active' AND object_id = OBJECT_ID(N'dbo.ams_user_sessions'))
+    AND OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_user_sessions_active ON dbo.ams_user_sessions(username, revoked_at, expires_at);
 """
 
 SEED_USERS = [
@@ -1825,6 +1829,11 @@ class AmsDb:
         conn = pyodbc.connect(self.conn_string)
         try:
             self.exec(conn, "DELETE FROM dbo.ams_users WHERE username = ?;", [username])
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_user_sessions WHERE username = ?;",
+                [username],
+            )
         finally:
             conn.close()
 
@@ -1841,12 +1850,62 @@ class AmsDb:
         finally:
             conn.close()
 
-    # ---- per-token revocation (logout) -----------------------------------
-    def revoke_token(self, jti, username, expires_at):
-        """Record one token id as revoked, so only that session logs out.
+    # ---- sessions (limited concurrent logins per user) --------------------
+    def prune_sessions(self):
+        """Drop session rows whose token has already expired."""
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_user_sessions WHERE expires_at < SYSUTCDATETIME();",
+            )
+        finally:
+            conn.close()
+
+    def create_session(self, jti, username, expires_at, max_sessions):
+        """Register a login session, enforcing the concurrent-session cap.
+
+        Returns None when the session was created, or the current active count
+        when the cap would be exceeded (the caller then refuses the login).
+        Expired sessions are pruned first, so slots free up automatically.
+        """
+        if not jti:
+            return None
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_user_sessions WHERE expires_at < SYSUTCDATETIME();",
+            )
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT COUNT(*) FROM dbo.ams_user_sessions "
+                "WHERE username = ? AND revoked_at IS NULL;",
+                [username],
+            )
+            active = int(cur.fetchone()[0] or 0)
+            if active >= int(max_sessions):
+                return active
+            self.exec(
+                conn,
+                "DELETE FROM dbo.ams_user_sessions WHERE jti = ?;",
+                [jti],
+            )
+            self.exec(
+                conn,
+                "INSERT INTO dbo.ams_user_sessions (jti, username, expires_at) "
+                "VALUES (?, ?, ?);",
+                [jti, username, expires_at],
+            )
+            return None
+        finally:
+            conn.close()
+
+    def revoke_token(self, jti, username=None, expires_at=None):
+        """Revoke one session (its ``jti``) so only that system logs out.
 
         Logout must not bump the user-wide token_version: that would sign the
-        user out on every other tab/device too.
+        user out on every other system/browser too.
         """
         if not jti:
             return
@@ -1854,30 +1913,67 @@ class AmsDb:
         try:
             self.exec(
                 conn,
-                "DELETE FROM dbo.ams_revoked_tokens WHERE jti = ?;",
+                "UPDATE dbo.ams_user_sessions SET revoked_at = SYSUTCDATETIME() "
+                "WHERE jti = ?;",
                 [jti],
             )
             self.exec(
                 conn,
-                "INSERT INTO dbo.ams_revoked_tokens (jti, username, expires_at) "
-                "VALUES (?, ?, ?);",
-                [jti, username or "", expires_at],
-            )
-            self.exec(
-                conn,
-                "DELETE FROM dbo.ams_revoked_tokens WHERE expires_at < SYSUTCDATETIME();",
+                "DELETE FROM dbo.ams_user_sessions WHERE expires_at < SYSUTCDATETIME();",
             )
         finally:
             conn.close()
 
-    def is_token_revoked(self, jti):
+    def touch_session(self, jti, expires_at):
+        """Renew a session's expiry on token refresh (same jti, same slot).
+
+        Keeping the same jti means a sibling tab in the same browser that still
+        holds the previous token copy is not locked out; the old token simply
+        stops working at its own embedded ``exp`` as before.
+        """
+        if not jti:
+            return
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "UPDATE dbo.ams_user_sessions SET expires_at = ? "
+                "WHERE jti = ? AND revoked_at IS NULL;",
+                [expires_at, jti],
+            )
+        finally:
+            conn.close()
+
+    def is_session_valid(self, jti):
+        """True only while the session row exists, is not revoked, and is live.
+
+        The session ledger is authoritative: a validly-signed token whose row
+        was pruned (expired) or revoked is rejected.
+        """
         if not jti:
             return False
         conn = pyodbc.connect(self.conn_string)
         try:
             cur = conn.cursor()
-            cur.execute("SELECT 1 FROM dbo.ams_revoked_tokens WHERE jti = ?;", [jti])
+            cur.execute(
+                "SELECT 1 FROM dbo.ams_user_sessions "
+                "WHERE jti = ? AND revoked_at IS NULL "
+                "AND expires_at > SYSUTCDATETIME();",
+                [jti],
+            )
             return cur.fetchone() is not None
+        finally:
+            conn.close()
+
+    def revoke_all_sessions(self, username):
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            self.exec(
+                conn,
+                "UPDATE dbo.ams_user_sessions SET revoked_at = SYSUTCDATETIME() "
+                "WHERE username = ? AND revoked_at IS NULL;",
+                [username],
+            )
         finally:
             conn.close()
 
