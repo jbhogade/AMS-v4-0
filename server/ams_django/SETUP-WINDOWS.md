@@ -3,8 +3,6 @@
 This guide sets up the **Django** backend (`server/ams_django`) on Windows. The
 frontend is unchanged and served by Django itself, so you only open one URL.
 
-> The .NET API (`server/AMS.API`) still exists and shares the same database.
-> You can run either backend; this guide covers Django.
 
 ---
 
@@ -15,7 +13,7 @@ frontend is unchanged and served by Django itself, so you only open one URL.
 | 1 | **Python 3.11+ (64-bit)** | Runs Django | https://www.python.org/downloads/ — during install, tick **"Add python.exe to PATH"** |
 | 2 | **Git** | Clone the project | https://git-scm.com/download/win |
 | 3 | **SQL Server** (Express / Developer / Standard) | The database | https://www.microsoft.com/sql-server/sql-server-downloads (Express is free; install default instance or `SQLEXPRESS`) |
-| 4 | **Microsoft ODBC Driver 18 for SQL Server (64-bit)** | pyodbc needs it to talk to SQL Server — **the .NET API did not need this** | https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server |
+| 4 | **Microsoft ODBC Driver 18 for SQL Server (64-bit)** | pyodbc needs it to talk to SQL Server | https://learn.microsoft.com/sql/connect/odbc/download-odbc-driver-for-sql-server |
 | 5 | **SSMS** (optional but recommended) | Create/inspect the database | https://learn.microsoft.com/sql/ssms/download-sql-server-management-studio-ssms |
 
 Python packages are installed automatically by `run-django.bat`
@@ -59,7 +57,7 @@ Open `.env` with Notepad and set:
 - `AMS_DB_DRIVER` — leave as `ODBC Driver 18 for SQL Server` if you installed
   Driver 18; change to `ODBC Driver 17 for SQL Server` if that's what you have.
 - `AMS_DB_USER` / `AMS_DB_PASSWORD` — **leave commented out** on Windows to use
-  the same Windows login the .NET API used.
+  Windows/Trusted authentication.
 
 ## 5. Start the server
 
@@ -99,8 +97,8 @@ sign in with a seeded account:
 | `operator.sys` | `Sr#Ops@2026` | Supreme Root |
 | `testadmin` | `Admin@#$12345` | Super Root |
 
-Everything works exactly as it did with the .NET API — assets, employees,
-masters, reports, profile, user management, print/download.
+Everything works — assets, employees, masters, reports, profile, user
+management, print/download.
 
 ---
 

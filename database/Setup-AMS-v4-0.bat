@@ -90,12 +90,11 @@ echo   SUCCESS: database "%DBNAME%" is ready.
 echo  ==========================================================
 echo.
 echo   Next steps:
-echo     1. Open server\AMS.API\appsettings.json and confirm the
-echo        ConnectionStrings:Default value matches your instance
-echo        (default: Server=.\SQLEXPRESS;Database=AMS-v4-0;
-echo                  Trusted_Connection=True;TrustServerCertificate=True;)
-echo     2. Run the API:   cd server\AMS.API && dotnet run
-echo     3. Open http://localhost:5000  in your browser and log in.
+echo     1. Open server\ams_django\.env.example, copy it to .env and set
+echo        AMS_DB_SERVER to your instance (default: localhost or localhost\SQLEXPRESS).
+echo     2. Run the backend:   cd server\ams_django && run-django.bat
+echo        (or: python manage.py runserver)
+echo     3. Open http://127.0.0.1:8000  in your browser and log in.
 echo.
 pause
 endlocal

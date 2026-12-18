@@ -39,7 +39,6 @@ pages/mobiles.html            Category field before Type
 pages/accessories.html        Type + requires Category
 js/spare-parts.js             Type + requires Category
 database/AMS-v4-0.sql
-server/AMS.API/Data/AmsDb.cs
 server/ams_django/ams/db.py   category + used_on columns/indexes
 ```
 

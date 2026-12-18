@@ -1,9 +1,8 @@
-"""Lazy database bootstrap, mirroring the .NET API's InitializeAsync at startup.
+"""Lazy database bootstrap at startup.
 
 Runs once per process on first request: create database, schema, seed users,
 migrate legacy collections, seed lookups. All idempotent and best-effort - a
-failure (e.g. SQL Server is down or setup was not run) is logged, matching the
-.NET behavior of swallowing the startup init error.
+failure (e.g. SQL Server is down or setup was not run) is logged and swallowed.
 """
 
 import logging
@@ -16,8 +15,7 @@ _initialized = False
 class SecurityHeadersMiddleware:
     """Add safe response headers, preserving an endpoint's own Cache-Control.
 
-    Mirrors the .NET OnStarting middleware so both backends emit the same
-    headers (the collections ETag response keeps its "private, no-cache").
+    Keeps the collections ETag response's "private, no-cache" header intact.
     """
 
     def __init__(self, get_response):

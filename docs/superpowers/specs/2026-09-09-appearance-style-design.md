@@ -37,7 +37,7 @@ This is a UI/UX slice only. No API, SQL, or connection-string changes.
 
 ## Constraints
 
-- Do not change database connectivity for ASP.NET Core or Django.
+- Do not change database connectivity.
 - Do not mix Role Access work into this slice.
 - Do not resume Asset/Consumable Save persist.
 - Comment-block conventions stay. Theme-variable CSS only.

@@ -4,30 +4,24 @@ Date: 2026-08-26
 
 ## Goal
 
-Add a Django backend to AMS-v4-0 that is a behavioral twin of the existing
-ASP.NET Core API (`server/AMS.API`), running **side-by-side** with it against
-the **same SQL Server `AMS-v4-0` database**. The frontend is unchanged and is
-served same-origin by the Django backend. The .NET API stays in the repo and is
-not modified.
+Add a Django backend to AMS-v4-0 serving the **SQL Server `AMS-v4-0`
+database**. The frontend is unchanged and is served same-origin by the Django
+backend.
 
 ## Decisions
 
-- **Side-by-side**: keep `server/AMS.API`; add the Django project at
-  `server/ams_django`. Both may run against the same database.
-- **Data layer**: raw-SQL engine — a faithful Python port of `AmsDb.cs`
-  (TableDefs registry, idempotent DDL, wholesale replace preserving `row_id`
-  order, duplicate-key detection, seed users/lookups, legacy migration). No ORM
-  models, no Django migrations. Connections via the **mssql-django** backend
-  (`cursor()`).
+- **Single backend**: the Django project lives at `server/ams_django`.
+- **Data layer**: raw-SQL engine (TableDefs registry, idempotent DDL, wholesale
+  replace preserving `row_id` order, duplicate-key detection, seed users/lookups,
+  legacy migration). No ORM models, no Django migrations. Connections via the
+  **mssql-django** backend (`cursor()`).
 - **Auth**: Argon2id password hashing (64 MiB, 3 passes, 2 lanes) stored as a
-  PHC string, byte-compatible with the .NET `HashUtils`. Legacy PBKDF2-SHA256
-  rows (100 000 iterations, 16-byte salt, upper-case hex) still verify, so
-  existing `ams_users` rows and passwords keep working across both backends.
-  HS256 JWT via PyJWT with identical claims
-  (`sub`, `jti`, `nameidentifier`, `role`, `name`), issuer/audience and
-  480-minute expiry.
-- **Database**: SQL Server (unchanged). Env-configurable connection; defaults
-  match the .NET `appsettings.json`.
+  PHC string. Legacy PBKDF2-SHA256 rows (100 000 iterations, 16-byte salt,
+  upper-case hex) still verify, so existing `ams_users` rows and passwords keep
+  working. HS256 JWT via PyJWT with claims
+  (`sub`, `jti`, `nameidentifier`, `role`, `name`), issuer/audience
+  (`AMS-API`/`AMS-App`) and 480-minute expiry.
+- **Database**: SQL Server. Env-configurable connection via `.env`.
 - **Excluded (YAGNI)**: Django admin, ORM migrations, CORS (same-origin),
   session auth, changes to the frontend or test harnesses.
 
@@ -44,19 +38,17 @@ server/ams_django/
   ams/
     apps.py
     crypto.py               Argon2id/PBKDF2 + JWT create/validate
-    db.py                   port of AmsDb.cs (engine, TableDefs, DDL, seeds)
+    db.py                   raw-SQL engine (TableDefs, DDL, seeds)
     views.py                auth, users, collection, health, frontend serving
     urls.py
-    middleware.py           lazy DB init once per process (mirrors .NET startup)
+    middleware.py           lazy DB init once per process
     management/commands/initdb.py
     tests/                  unit tests (no DB) + DB-gated integration tests
 ```
 
 ## Data engine (`db.py`)
 
-Port of `AmsDb.cs`:
-
-- `SchemaTablesSql` / `SchemaIndexesSql` reused verbatim as idempotent DDL.
+- `SchemaTablesSql` / `SchemaIndexesSql` used as idempotent DDL.
 - `TableDefs`: all 27 collection keys with typed columns, including the
   `employees.full_name` compute (name → parts fallback), `int`/`bit` coercion,
   document collections (`company`, `roleAccess`, `reportPrefs`, `accessRights`),
@@ -100,8 +92,7 @@ Port of `AmsDb.cs`:
 - `require_auth` decorator: parse `Authorization: Bearer`, 401 on missing/
   invalid/expired (frontend clears session and redirects on 401).
 - `pyodbc.Error` → **503** JSON: "Database unavailable. Check that SQL Server is
-  running and run database/Setup-AMS-v4-0.bat, then restart the API." (matches
-  the .NET message).
+  running and run database/Setup-AMS-v4-0.bat, then restart the backend."
 - 16 MB request body cap for collection PUTs.
 
 ## Frontend serving
@@ -114,28 +105,27 @@ Django serves the AMS-v4-0 root same-origin: `/` → `index.html`, `/pages/*.htm
 
 - `python manage.py initdb` — explicit idempotent init.
 - Lazy init middleware runs init once per process on first request (logged on
-  failure), mirroring .NET `InitializeAsync` at startup.
+  failure).
 
 ## Configuration
 
-Env vars (with .NET-equivalent defaults):
+Env vars (with dev defaults):
 
 - `AMS_DB_SERVER` (default `localhost`), `AMS_DB_NAME` (`AMS-v4-0`),
   `AMS_DB_USER` / `AMS_DB_PASSWORD` (SQL auth; if unset → trusted connection),
   `AMS_DB_DRIVER` (`ODBC Driver 18 for SQL Server`), `AMS_DB_TRUST_CERT` (`yes`).
-- `AMS_JWT_KEY` (default matches .NET), `AMS_JWT_ISSUER` (`AMS-API`),
+- `AMS_JWT_KEY` (dev default), `AMS_JWT_ISSUER` (`AMS-API`),
   `AMS_JWT_AUDIENCE` (`AMS-App`), `AMS_JWT_EXPIRY_MINUTES` (`480`).
 
 ## Verification
 
-- Unit tests (no DB): Argon2id vectors vs .NET (and legacy PBKDF2), JWT round-trip, record-key
+- Unit tests (no DB): Argon2id vectors (and legacy PBKDF2), JWT round-trip, record-key
   resolution, column extraction incl. `full_name` compute, duplicate detection.
-- Integration tests (skipUnless DB reachable): full endpoint parity.
+- Integration tests (skipUnless DB reachable): full endpoint coverage.
 - Local: `runserver` boot, `/api/health` 200, frontend served, DB-down endpoints
-  return 503 (same checks performed against the .NET API).
+  return 503.
 - Frontend jsdom harnesses re-run unchanged against the Django-served frontend.
 
 ## Out of scope / deferred
 
-- Django admin, ORM migrations, CORS, session auth, frontend changes, .NET API
-  changes.
+- Django admin, ORM migrations, CORS, session auth, frontend changes.

@@ -6,7 +6,7 @@ Date: 2026-12-08
 
 Close the security findings from the backend review without breaking the
 existing single-page application or the two interchangeable backends
-(`server/AMS.API` and `server/ams_django`).
+(`server/ams_django`).
 
 Both backends must keep identical behavior: same status codes, payloads,
 role gates and error messages.
@@ -74,7 +74,7 @@ Always sent (when the endpoint has not set its own value):
 
 Only when `AMS_FORCE_HTTPS=1`:
 
-- .NET: `UseHsts()` and `UseHttpsRedirection()`.
+- Django HTTPS is served via the `run-django-https.bat` local certificate (see `SETUP-WINDOWS.md`).
 - Django: `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS=31536000`,
   `SECURE_HSTS_INCLUDE_SUBDOMAINS`, secure cookie flags.
 
@@ -113,7 +113,7 @@ logged.
 
 - Django unit tests for password policy, role tiers, throttle, security
   headers and token-version validation.
-- .NET Release build.
+- Django test run.
 - `node --check` on modified JavaScript.
 - Behavior parity check between the two backends, then the same port to
   AMS-v4-0.

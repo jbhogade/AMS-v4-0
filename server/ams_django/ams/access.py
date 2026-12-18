@@ -1,7 +1,7 @@
 """Fixed role policy for collection writes.
 
-Mirrors server/AMS.API/Data/AmsAccess.cs. The frontend role checks are
-cosmetic; these tiers are the authoritative server-side rule.
+The frontend role checks are cosmetic; these tiers are the authoritative
+server-side rule.
 """
 
 FORBIDDEN_MESSAGE = "You do not have permission to modify this data."

@@ -7,7 +7,7 @@ class Command(RunserverCommand):
     The AMS-v4-0 Django backend uses a raw-SQL engine with no ORM migrations,
     so the startup migration check (which opens a database connection and
     crashes when SQL Server is down) is skipped. The server must start even
-    when the database is unreachable, matching the .NET API behavior.
+    when the database is unreachable.
     """
 
     def check_migrations(self):

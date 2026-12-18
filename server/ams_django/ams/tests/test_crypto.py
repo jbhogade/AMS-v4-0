@@ -1,4 +1,4 @@
-"""Unit tests for crypto.py - Argon2id parity with .NET HashUtils, the legacy
+"""Unit tests for crypto.py - Argon2id, the legacy
 PBKDF2 fallback, and JWT."""
 
 import base64
@@ -21,7 +21,7 @@ CONFIG = SimpleNamespace(
 SALT = "A1B2C3D4E5F60718293A4B5C6D7E8F90"
 
 # Generated once with the shared parameters and kept fixed so the PHC format
-# stays byte-compatible with the .NET HashUtils (server/AMS.API/Data/AmsDb.cs).
+# stays stable across runs.
 ARGON2_VECTOR = (
     "$argon2id$v=19$m=65536,t=3,p=2$obLD1OX2BxgpOktcbX6PkA"
     "$8mbnb4yBWmCIzF9grRJMEFOlZYJufxcl9HLMCInNHbk"

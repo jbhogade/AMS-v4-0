@@ -4,18 +4,18 @@ A web portal for recording company **assets**, **consumables**, **spare parts** 
 
 > **This is AMS-v4-0** - the live portal backed by SQL Server database `AMS-v4-0`. Masters and business records start empty. Login accounts are seeded. Use **AMS-Test** (`AMS-TEST`) for testing and upgrades.
 
-## Live Mode (SQL Server + ASP.NET Core API + Django)
+## Live Mode (SQL Server + Django)
 
 The portal is gated by `login.html`. On a Windows machine with SQL Server:
 
-1. **Setup DB** (once): double-click `database\Setup-AMS-v4-0.bat` (or let the API auto-create the DB on first run).
-2. **Connection**: `server\AMS.API\appsettings.json` -> `ConnectionStrings:Default`. On startup the API probes that `Server=`, then `.\SQLEXPRESS`, `localhost\SQLEXPRESS`, and `localhost`, and writes the working `Server=` back to the file.
-3. **Run the API**:
+1. **Setup DB** (once): double-click `database\Setup-AMS-v4-0.bat` (or let the backend auto-create the DB on first run).
+2. **Connection**: copy `server\ams_django\.env.example` to `.env` and set `AMS_DB_SERVER` to your SQL Server instance (default `localhost` or `localhost\SQLEXPRESS`).
+3. **Run the backend**:
    ```
-   cd server\AMS.API
-   dotnet run
+   cd server\ams_django
+   run-django.bat
    ```
-   The API serves BOTH the backend and the frontend on one URL (open it in your browser).
+   The backend serves BOTH the API and the frontend on one URL (open it in your browser).
 4. **Log in** with a seeded account:
    - `operator.sys` / `Sr#Ops@2026` (Supreme Root - for system administration)
    - `testadmin` / `Admin@#$12345` (Super Root - the everyday admin account; use this so end users never need the Supreme Root login)
@@ -53,12 +53,7 @@ AMS-v4-0/                       <- live portal (SQL Server database AMS-v4-0)
 │   ├── vendors.html           <- Vendor Master - CRUD + "Used By" guard (built, hub tab)
 │   ├── profile.html           <- My Profile (display name, contact, password)
 │   └── settings.html          <- Settings - portal preferences hub (Appearance/General/Notifications/Data)
-├── server/AMS.API/            <- ASP.NET Core Web API (net8.0, JWT, serves the UI too)
-│   ├── Program.cs             <- JWT + CORS + static file serving + health endpoint
-│   ├── Controllers/AuthController.cs
-│   ├── Controllers/CollectionsController.cs
-│   └── Data/AmsDb.cs          <- idempotent DB/schema/seed init + hashing
-├── server/ams_django/         <- Django twin of AMS.API (same SQL, same UI)
+├── server/ams_django/         <- Django backend (SQL Server, JWT, serves the UI)
 ├── database/AMS-v4-0.sql      <- SSMS setup script (idempotent)
 ├── database/Setup-AMS-v4-0.bat<- sqlcmd setup script (Windows)
 ├── css/
@@ -107,14 +102,7 @@ AMS-v4-0/                       <- live portal (SQL Server database AMS-v4-0)
 
 ## How to Run
 
-**Live (recommended)** - requires SQL Server on Windows (see "Live Mode" above):
-
-```
-cd server\AMS.API
-dotnet run
-```
-
-Then open the URL the console prints (it serves the UI and API together).
+**Live (recommended)** - requires SQL Server on Windows (see "Live Mode" above); run the Django backend.
 
 **Static / demo only** - no backend (collections stay empty because there is no
 SQL Server to load from):
@@ -126,9 +114,8 @@ SQL Server to load from):
    npx serve .
    ```
 
-**Django Server** - HTTP twin of `server/AMS.API` (same SQL Server `AMS-v4-0`
-database, same UI). Open a terminal **inside** `server/ams_django/`
-(or `server\ams_django\` on Windows).
+**Django Server** - HTTP or HTTPS. Open a terminal **inside**
+`server/ams_django/` (or `server\ams_django\` on Windows).
 
 ```bash
 cd server/ams_django
@@ -209,7 +196,7 @@ someone signs in.
 - [x] Settings page (portal preferences hub: Appearance - 11-theme gallery with live CSS-var previews + font size sm/md/lg; General - portal name shown in the sidebar brand + default list page size wired into the Asset table + currency note; Notifications - toast popup toggle, clear the bell / activity log; Data - "Viewing As" role shortcut + Reset Demo Data. Every choice is localStorage-backed and applies on all pages)
 - [x] Report round (Company Master gains a Slogan + rectangular banner image upload; the Reports page has a Report Appearance editor - header style classic/banner, show/hide logo/name/slogan/address, live white-paper preview - persisted portal-wide via `ams_report_header_prefs`; every printable form now uses the shared `amsBuildPrintHeader` letterhead engine so Company + Appearance changes apply uniformly)
 - [x] Assign fix (Asset Assign/Reassign: the Subordinate select gains "Other / Not in the Master..." free-text that stores ONLY in `assignedSubText` - never in the Direct User field, which still requires a real User Master entry. In the printable Asset Issue Form, assets whose actual user was typed as free text go to the "Subordinates (For Reference)" section, while assets directly issued to the employee - including ones whose actual user is a User master record - stay in "Assets Issued". The "Assign to Department" and "Actual Usage / Team Details" fields were removed from the Assign/Reassign modal in the 15.7 cleanup round. The Asset Handover Form's Exit Reason is now a full-width box with a ruled writing line beneath it, and its signature order is Employee | Received By (IT/Admin) | Authorised By)
-- [x] SQL Server migration (Phase 15) - ASP.NET Core Web API (`server/AMS.API`), JSON-document storage in `dbo.ams_collections`, relational `dbo.ams_users` + JWT login, login.html gate, every page loads from and saves to the DB. Live-testing copy = this project; original dummy-data version = `../AMS-Backup/`.
+- [x] SQL Server migration (Phase 15) - Django backend (`server/ams_django`), relational per-entity tables (legacy `dbo.ams_collections` rows auto-migrated), relational `dbo.ams_users` + JWT login, login.html gate, every page loads from and saves to the DB. Live-testing copy = this project; original dummy-data version = `../AMS-Backup/`.
 - [x] 15.7 cleanup round (profile page uses the app-wide `.field`/`.input` form styling; Assign/Reassign modal no longer collects Department or Actual Usage/Team details; Assign Report is gated for employees holding no assets with the menu item shown disabled; Assign/Reassign removed from the employee Actions menu (header button remains); Asset Issue Form's "Accessories / Items Included" section now lists the accessories recorded on the assets; unused `DUMMY_ACTIVITY_LOG`/`AMS_DUMMY_ACTIVITY` arrays removed so the dashboard shows only real activity; the actions-menu overflow fix from the master tables now applies to the Asset and Employee lists too)
 - [x] 15.8 access-round (System Administrator's hub now hides the Supreme-Root-exclusive tabs - Access Rights Control Master + Role Access Master - from every non-Supreme role, and Log Report from everyone below Super Root, so a Super Root never sees a button that would lead to a lock-out; those two pages no longer show an "Access Denied" wall - a non-Supreme role opening them directly is sent back to the dashboard instead. Asset Issue Form asset IDs now always print with the department suffix via the shared `amsPrintAssetId()` helper - the full Smart ID (base + site + dept, e.g. `BKMP00001SLIT`) shows even when the stored id is an older base+site form, in both the Employee Master and Asset Master form generators)
 - [x] SIM Card Master (`pages/sim-cards.html` + `js/sim-cards.js`) - a separate record type for mobile SIM cards issued to employees, mirroring the Asset Master: auto SIM ID (`SIM-000001`), ICCID/serial, mobile number, operator + plan pick-lists, status (In Store / Issued / Blocked / Retired), assign/reassign/return/block/retire with lifecycle history in the View modal, stock summary tiles, search + status filter, CSV Template/Export/Import, and a DB-backed `simCards` collection (server whitelist updated)

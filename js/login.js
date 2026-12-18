@@ -5,7 +5,7 @@
 #              in localStorage ("ams_session"), and redirects to the dashboard.
 #
 #  BACKEND   : POST /api/auth/login  ->  { token, user }
-#              (see server/AMS.API/Controllers/AuthController.cs)
+#              (see server/ams_django/ams/views.py)
 #------------------------------------------------------------------------------*/
 
 (function () {

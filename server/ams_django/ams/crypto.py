@@ -1,10 +1,9 @@
-"""Password hashing + JWT, parity with the .NET API.
+"""Password hashing + JWT.
 
 New passwords are hashed with Argon2id and stored as a PHC string
-(``$argon2id$v=19$m=...,t=...,p=...$salt$digest``) matching the .NET
-``HashUtils``. Legacy PBKDF2-SHA256 rows (100 000 iterations, 16-byte salt,
-32-byte digest, upper-case hex) still verify, so existing ``ams_users`` rows
-keep working across both backends.
+(``$argon2id$v=19$m=...,t=...,p=...$salt$digest``). Legacy PBKDF2-SHA256 rows
+(100 000 iterations, 16-byte salt, 32-byte digest, upper-case hex) still
+verify, so existing ``ams_users`` rows keep working.
 """
 
 import base64
@@ -141,7 +140,7 @@ def looks_like_password_hash(value) -> bool:
 
 
 def create_token(username: str, role: str, name: str, config, token_version: int = 0, jti: str | None = None) -> str:
-    """HS256 token with the same claims as AuthController.CreateToken."""
+    """HS256 token carrying the standard session claims."""
     now = datetime.now(tz=timezone.utc)
     claims = {
         "sub": username,

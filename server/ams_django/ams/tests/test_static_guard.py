@@ -1,4 +1,4 @@
-"""Unit tests for the Django static-file guard (parity with the .NET guard)."""
+"""Unit tests for the Django static-file guard."""
 
 import unittest
 
@@ -12,7 +12,6 @@ except Exception:  # pragma: no cover - Django missing in a minimal env
 class StaticGuardTests(unittest.TestCase):
     def test_blocks_backend_sources_and_secrets(self):
         for path in (
-            "server/AMS.API/appsettings.json",
             "server/ams_django/.env",
             "database/AMS-TEST.sql",
             ".git/config",

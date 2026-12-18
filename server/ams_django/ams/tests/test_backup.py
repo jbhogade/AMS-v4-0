@@ -1,4 +1,4 @@
-"""Unit tests for the SQL database backup helpers (parity with the .NET API).
+"""Unit tests for the SQL database backup helpers.
 
 These tests do not touch a real SQL Server; they verify the folder-access
 plumbing (icacls grant/revoke) and the service-account fallback, which is the

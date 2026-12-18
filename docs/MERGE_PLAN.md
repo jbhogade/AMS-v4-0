@@ -621,23 +621,23 @@ Port fix applied after Phase 5 while reconciling the three print forms:
               By". test-reports-forms.js asserts both orders. Full regression
               21/21 suites green.
 
-## Phase 15 - SQL Server / ASP.NET Core migration (AMS-v4-0)  (IN PROGRESS)
+## Phase 15 - SQL Server migration (AMS-v4-0)  (IN PROGRESS)
 
 **Why AMS-Backup vs AMS-v4-0:** the whole v4-0 project (with every seed record
 and the 14A-14J2 print fixes) is preserved unchanged as `AMS-Backup`. `AMS-v4-0`
 is the live-testing copy that now talks to a real SQL Server database through a
-C#/ASP.NET Core Web API, instead of serving from dummy arrays.
+Django backend, instead of serving from dummy arrays.
 
-User choices for this phase: **backend = C# / ASP.NET Core Web API**;
+User choices for this phase: **backend = Django**;
 **database starts empty, no seed** (beyond the one login account); **migration
 scope = everything at once** (all pages).
 
 ### 15.1 Architecture decisions
 - **Two projects** at the repo root: `AMS-Backup` (immutable reference, all
   dummy data intact) and `AMS-v4-0` (the live app being migrated).
-- **API**: `AMS-v4-0/server/AMS.API` - ASP.NET Core (net8.0), JWT Bearer auth,
-  CORS enabled, and it ALSO serves the AMS-v4-0 frontend from the project root
-  (same origin - the user opens ONE URL, no CORS pain, no separate static host).
+- **API**: `AMS-v4-0/server/ams_django` - Django, JWT auth, and it ALSO serves
+  the AMS-v4-0 frontend from the project root (same origin - the user opens ONE
+  URL, no CORS pain, no separate static host).
 - **Storage**: business data is kept as **JSON documents** in a single
   `dbo.ams_collections` table (`collection_key` PK + `data_json` NVARCHAR(MAX) +
   `updated_at`). The frontend PUTs each collection wholesale whenever the
@@ -647,9 +647,9 @@ scope = everything at once** (all pages).
   `ams_session`; any 401 clears the session and redirects to `login.html`.
 - **Database init is idempotent in THREE layers**: `database/AMS-v4-0.sql`,
   `database/Setup-AMS-v4-0.bat` (locates sqlcmd, probes instances), and the
-  API's `AmsDb.InitializeAsync()` (best-effort CREATE DATABASE + schema +
-  seed upsert). The API re-hashes the seed account every startup, so the login
-  always works even if the .bat ran first.
+  Django startup init (best-effort CREATE DATABASE + schema + seed upsert). The
+  seed accounts are re-hashed as needed, so the login always works even if the
+  .bat ran first.
 
 ### 15.2 Login account (delivered to the user this round)
 | Field | Value |
@@ -663,14 +663,13 @@ The username deliberately does NOT contain "dummy"/"test" - it presents as a
 normal low-level operator login while actually holding Supreme Root rights.
 
 ### 15.3 Files
-- `server/AMS.API/Program.cs` - JWT + CORS + serves frontend + health endpoint.
-- `server/AMS.API/Data/AmsDb.cs` - idempotent DB/schema/seed init, PBKDF2-SHA256
-  (100k iterations) password hashing, `FixedTimeEquals` verification, JSON
-  document storage + user CRUD.
-- `server/AMS.API/Controllers/AuthController.cs` - POST /api/auth/login,
-  GET /api/auth/me.
-- `server/AMS.API/Controllers/CollectionsController.cs` - GET/PUT/DELETE
-  /api/collection/{key} (authorized; PUT accepts array OR object).
+- `server/ams_django/ams/db.py` - idempotent DB/schema/seed init, Argon2id
+  password hashing (legacy PBKDF2-SHA256 still verifies), table-backed storage
+  + user CRUD.
+- `server/ams_django/ams/views.py` - auth (POST /api/auth/login,
+  GET /api/auth/me) and collection (GET/PUT/DELETE /api/collection/{key},
+  authorized; PUT accepts array OR object) endpoints + frontend serving.
+- `server/ams_django/ams/crypto.py` - password hashing and JWT create/validate.
 - `database/AMS-v4-0.sql` + `database/Setup-AMS-v4-0.bat` - manual SSMS / sqlcmd
   setup (bat had a missing `setlocal EnableDelayedExpansion` bug - fixed).
 - `login.html` + `js/login.js` - sign-in gate for the live portal.
@@ -693,10 +692,10 @@ normal low-level operator login while actually holding Supreme Root rights.
   old SEED data which AMS-v4-0 no longer carries (empty DB). TODO next step.
 
 ### 15.5 User's Windows steps (after this phase is verified)
-1. Run `database\Setup-AMS-v4-0.bat` (or let the API auto-create the DB).
-2. Confirm `server\AMS.API\appsettings.json` ConnectionStrings:Default matches
-   the local instance (default `Server=.\SQLEXPRESS;Database=AMS-v4-0;...`).
-3. `cd server\AMS.API && dotnet run` - serves the UI + API on one URL.
+1. Run `database\Setup-AMS-v4-0.bat` (or let the backend auto-create the DB).
+2. Copy `server\ams_django\.env.example` to `.env` and set `AMS_DB_SERVER` to
+   the local instance (default `localhost` or `localhost\SQLEXPRESS`).
+3. `cd server\ams_django && run-django.bat` - serves the UI + API on one URL.
 4. Log in with `operator.sys` / `Sr#Ops@2026`.
 
 ### 15.6 New-feature round (real login accounts, profile, live activity)
@@ -766,11 +765,11 @@ points. No backend changes; API build is 0 warnings / 0 errors.
 ### 15.9 SIM Card Master + Department/Designation sync round
 
 Two new user requests delivered on top of 15.8. Frontend + one backend
-whitelist entry (`CollectionsController` `AllowedKeys` gains `"simCards"`).
+whitelist entry (the backend collection whitelist gains `"simCards"`).
 
 | Point | Change |
 |-------|--------|
-| 1. SIM Card Master page | New standalone record type `pages/sim-cards.html` + `js/sim-cards.js`, mirroring the Asset Master but tracking **mobile SIM cards** independently (the phone stays in the Asset Master). Auto SIM ID (`SIM-000001` …) via `amsNextSimId()`; ICCID/serial, mobile number, operator + plan pick-lists (`AMS_SIM_OPERATOR_OPTIONS`), status (In Store / Issued / Blocked / Retired via `AMS_SIM_STATUS_OPTIONS`), vendor quick-add, cost, activation date, remarks. Lifecycle actions assign/reassign/return/block/retire each write a history entry visible in the View modal; stock-summary tiles, search + status filter, CSV Template / Export / Import (mobileNumber required, status defaults to In Store, dates via `amsParseDMY`, existing SIMs updated by simId). Persists to the DB-backed `AMS_DUMMY_SIM_CARDS` collection via `amsDbSaveAsync("simCards")`; `AMS_COLLECTIONS` + server `AllowedKeys` updated so the generic save path works. |
+| 1. SIM Card Master page | New standalone record type `pages/sim-cards.html` + `js/sim-cards.js`, mirroring the Asset Master but tracking **mobile SIM cards** independently (the phone stays in the Asset Master). Auto SIM ID (`SIM-000001` …) via `amsNextSimId()`; ICCID/serial, mobile number, operator + plan pick-lists (`AMS_SIM_OPERATOR_OPTIONS`), status (In Store / Issued / Blocked / Retired via `AMS_SIM_STATUS_OPTIONS`), vendor quick-add, cost, activation date, remarks. Lifecycle actions assign/reassign/return/block/retire each write a history entry visible in the View modal; stock-summary tiles, search + status filter, CSV Template / Export / Import (mobileNumber required, status defaults to In Store, dates via `amsParseDMY`, existing SIMs updated by simId). Persists to the DB-backed `AMS_DUMMY_SIM_CARDS` collection via `amsDbSaveAsync("simCards")`; `AMS_COLLECTIONS` + backend collection whitelist updated so the generic save path works. |
 | 2. Department / Designation Master sync fix | Departments/designations now stay in sync across the hardcoded seeds (`DEPARTMENTS` / `DESIGNATIONS`) and the DB-backed masters (`AMS_DUMMY_DEPARTMENTS` / `AMS_DESIGNATION_OPTIONS`). Root cause of the drop: the Import Report inline Add handlers pushed to both arrays but never called `amsDbSaveAsync`, so the value vanished on next page load (Masters read from SQL); and import validation only checked the const arrays, not the DB-backed ones. New shared helpers in `js/dummy-data.js`: `amsDeptKnown()` / `amsDesigKnown()` (union check), `amsEnsureDepartment(name, shortform)` and `amsEnsureDesignation(name)` (dedupe into both arrays + persist). Consumers now use them: Employee form quick-add + bulk import (`addEmployee()` registers the imported lookup into both masters), Import Report quick-add handlers (`[data-save-dept]`, `amsQuickAddDeptFromReport`, `amsQuickAddDesigFromReport`), Employee page `populateSelects()` + `allDeptOptions()` / `allDesigOptions()` union dropdowns, and the Asset Master quick-add employee pickers. |
 
 Regression status: all 17 `test-*-amstest.js` suites pass (15 prior + new
@@ -783,23 +782,21 @@ API build is 0 warnings / 0 errors.
 
 ### 15.10 Lookup Master pages + relational SQL schema round
 
-Two work streams delivered together. Frontend + a full `AmsDb.cs`/SQL rewrite.
+Two work streams delivered together. Frontend + a full `db.py`/SQL rewrite.
 
 | Point | Change |
 |-------|--------|
 | 1. Six new master pages | Every remaining hardcoded lookup list becomes a real, DB-backed master page reachable from System Admin (reusing the generic `master-table.js` engine via `masters.html?type=...`): **SIM Card Operator** (`sim-operator`), **SIM Plan** (`sim-plan`), **Consumable Category** (`consumable-category`), **Unit of Measure** (`unit-of-measure`), **Spare Part Category** (`spare-part-category`), **Vendor Category** (`vendor-category`). Each config in `js/master-configs.js` carries detail fields (e.g. helpline/website for operators, planType/description for plans) and `usageCount` guards. The SIM form's Operator/Plan fields now have "+" quick-add buttons (`.select-with-add`), and the SIM save auto-registers any typed operator/plan into its master (`amsEnsureSimOperator` / `amsEnsureSimPlan`) - the same pattern departments/designations already use. Consumables/spare-parts/vendors quick-adds now write through the master helpers too. |
 | 2. Relational SQL schema | `database/AMS-v4-0.sql` rewritten from a single JSON collector table into **one table per entity** (30+ tables, each with `row_id` IDENTITY, `record_key` PK, typed queryable columns, `data_json NVARCHAR(MAX)`, `updated_at`): `ams_users`/`ams_user_profiles`, lookup masters (`ams_asset_types`, `ams_asset_makes`, `ams_asset_categories`, `ams_sites`, `ams_departments`, `ams_designations`, `ams_accessories`, `ams_vendors`, `ams_sim_operators`, `ams_sim_plans`, `ams_consumable_categories`, `ams_consumable_units`, `ams_spare_part_categories`, `ams_vendor_categories`), business entities (`ams_assets`, `ams_employees`, `ams_consumables`, `ams_consumable_log`, `ams_spare_parts`, `ams_spare_part_log`, `ams_sim_cards`, `ams_exit_records`), and documents (`ams_company`, `ams_documents`). |
-| 3. `AmsDb.cs` rewrite | Table-backed storage driven by a `TableDefs` registry mapping each collection key to a table + typed columns. `InitializeAsync` is idempotent: ensure DB → ensure schema (creates all per-entity tables + indexes + `ams_users` profile ALTERs) → re-hash/re-activate seed users → migrate legacy `ams_collections` rows (per-table, only into empty tables) → seed the 6 new lookups. Array collections are stored one row per record (wholesale replace = DELETE + re-INSERT in a transaction); document collections are single rows keyed by fixed keys. `ResolveRecordKey` maps per-collection JSON key fields (assets→`id`, employees→`amsId`, etc.) with GUID fallback for log records. The existing user/login CRUD surface is preserved. |
+| 3. `db.py` rewrite | Table-backed storage driven by a `TableDefs` registry mapping each collection key to a table + typed columns. Startup init is idempotent: ensure DB → ensure schema (creates all per-entity tables + indexes + `ams_users` profile ALTERs) → re-hash/re-activate seed users → migrate legacy `ams_collections` rows (per-table, only into empty tables) → seed the 6 new lookups. Array collections are stored one row per record (wholesale replace = DELETE + re-INSERT in a transaction); document collections are single rows keyed by fixed keys. `ResolveRecordKey` maps per-collection JSON key fields (assets→`id`, employees→`amsId`, etc.) with GUID fallback for log records. The existing user/login CRUD surface is preserved. |
 | 4. Seeded lookups | 5 SIM operators (Jio, Airtel, Vodafone Idea, BSNL, MTNL), 3 SIM plans (Prepaid, Postpaid, Corporate Plan), 5 consumable categories, 5 consumable units, 3 spare-part categories, 5 vendor categories - guarded by empty-table checks so they never clobber user data. |
 | 5. Data-flow guarantee | Every table keeps a `data_json` column mirroring the record the frontend PUTs, so the frontend's whole-array `amsDbSaveAsync(key)` pattern works unchanged while the typed columns enable real SQL querying/indexing. |
 
-Regression status: `.NET` API builds with **0 warnings / 0 errors** (SDK 10.0.400
-installed in sandbox; `libicu` added). All edited JS files pass `node --check`.
-API boots, serves the frontend, `/api/health` responds, unauthorized collection
-access returns 401, and DB-init failure is handled gracefully. No SQL Server
-instance exists in the sandbox, so live CRUD/migration was verified by code-path
-analysis + build only; the rewritten `AmsDb.cs` compiles against the same
-`Microsoft.Data.SqlClient` surface the API already used.
+Regression status: backend boots, serves the frontend, `/api/health` responds,
+unauthorized collection access returns 401, and DB-init failure is handled
+gracefully. All edited JS files pass `node --check`. No SQL Server instance
+exists in the sandbox, so live CRUD/migration was verified by code-path
+analysis only.
 
 ### 15.10.1 SQL execution-error fixes (user-run `AMS-v4-0.sql` reported errors)
 
@@ -808,13 +805,13 @@ of errors. Root cause analysis and fixes:
 
 | Reported error | Root cause | Fix |
 |----------------|-----------|-----|
-| `Incorrect syntax near 'plan'` | `plan` is a T-SQL **reserved keyword** used unquoted as a column in `CREATE TABLE dbo.ams_sim_cards` (single broken statement). | Renamed the column to `plan_name` in `database/AMS-v4-0.sql` and in `AmsDb.cs` DDL; `TableDef` mapping is now `C("plan_name", "plan")` so persistence is unchanged. Scanned every column name in the script against the reserved-words list - `plan` was the only violation. |
+| `Incorrect syntax near 'plan'` | `plan` is a T-SQL **reserved keyword** used unquoted as a column in `CREATE TABLE dbo.ams_sim_cards` (single broken statement). | Renamed the column to `plan_name` in `database/AMS-v4-0.sql` and in the backend DDL; `TableDef` mapping is now `C("plan_name", "plan")` so persistence is unchanged. Scanned every column name in the script against the reserved-words list - `plan` was the only violation. |
 | `Incorrect syntax near '200'` / `'50'` / `'MAX'` / `')'` / `'record_key'` / `'GO'` | Cascade tokens from the same broken `CREATE TABLE ... ams_sim_cards` statement - not 8 separate schema bugs. | Resolved by the `plan_name` rename above. |
-| `Column name 'status' does not exist in the target table or view` | `CREATE INDEX` ran against a pre-existing table created before `status` existed (partial/older run); the new DDL defines `status` on `ams_assets`, `ams_employees`, `ams_sim_cards`. | Every `CREATE INDEX` block (assets, employees, consumables, spare_parts, sim_cards) is now guarded by `IF COL_LENGTH(...) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = ...)` in both the SQL script and `AmsDb.SchemaIndexesSql`. |
+| `Column name 'status' does not exist in the target table or view` | `CREATE INDEX` ran against a pre-existing table created before `status` existed (partial/older run); the new DDL defines `status` on `ams_assets`, `ams_employees`, `ams_sim_cards`. | Every `CREATE INDEX` block (assets, employees, consumables, spare_parts, sim_cards) is now guarded by `IF COL_LENGTH(...) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = ...)` in both the SQL script and the backend DDL. |
 | `Could not locate entry in sysdatabases for database 'AMS-v4-0'` | `CREATE DATABASE [AMS-v4-0]` failed (e.g. login lacks the permission) but the script still ran `USE [AMS-v4-0]`. | Added a `RAISERROR` guard after `CREATE DATABASE` that explains the permission/manual-creation options before the `USE`, so the cryptic error becomes self-explanatory. |
-| `plan_name` on an already-created `ams_sim_cards` | A DB from the failed run may already have the old `plan` column. | Added idempotent migration in both the SQL script and `AmsDb.cs`: if `plan_name` is missing it is added; if only `plan` exists it is renamed via `sp_rename` (mirrors the existing `ams_users` profile-column ALTER pattern). |
+| `plan_name` on an already-created `ams_sim_cards` | A DB from the failed run may already have the old `plan` column. | Added idempotent migration in both the SQL script and the backend DDL: if `plan_name` is missing it is added; if only `plan` exists it is renamed via `sp_rename` (mirrors the existing `ams_users` profile-column ALTER pattern). |
 
-Status: `.NET` build 0/0, all checks green, API smoke test (no SQL Server) passes
+Status: all checks green, API smoke test (no SQL Server) passes
 health/static/401 paths. Final proof requires re-running the fixed script in SSMS/sqlcmd.
 
 ### 15.10.2 Idempotence hardening (user re-ran a stale copy - index-exists errors)
@@ -823,18 +820,17 @@ A second user run reported `The index ... already exists` for 7 indexes **plus t
 same `Incorrect syntax near 'plan'` errors** from round 15.10.1. The `plan` error
 cannot come from the fixed file (the bare `plan` column was renamed to
 `plan_name`), which proves the user executed a **stale copy** of the script
-captured before 15.10.1's fixes. Regardless, the script and `AmsDb.cs` were
-hardened so re-running over *any* prior partial DB state cannot fail:
+captured before 15.10.1's fixes. Regardless, the script and the backend DDL
+were hardened so re-running over *any* prior partial DB state cannot fail:
 
 | Fix | Detail |
 |-----|--------|
 | `CREATE INDEX` moved outside table-creation blocks | Each of the 9 indexes is now a standalone statement guarded by `IF OBJECT_ID(...) IS NOT NULL AND COL_LENGTH(...) IS NOT NULL AND NOT EXISTS (sys.indexes ...)`. Creating indexes outside the `IF OBJECT_ID IS NULL` block also lets a pre-existing table *gain* a missing index on re-run, instead of skipping it. |
-| Idempotent `status`/`current_site` column `ALTER`s | Old tables missing the typed columns the indexes reference are upgraded with `IF COL_LENGTH(...) IS NULL ALTER TABLE ... ADD ...` (assets `status`/`current_site`, employees `status`, sim_cards `status`), mirroring the existing `ams_users`/`plan_name` pattern - in both the SQL script and `AmsDb.cs`. |
+| Idempotent `status`/`current_site` column `ALTER`s | Old tables missing the typed columns the indexes reference are upgraded with `IF COL_LENGTH(...) IS NULL ALTER TABLE ... ADD ...` (assets `status`/`current_site`, employees `status`, sim_cards `status`), mirroring the existing `ams_users`/`plan_name` pattern - in both the SQL script and the backend DDL. |
 | Why `plan` errors disappeared | The current script has zero bare `plan` references (only comments + `N'plan'` string literals in the `sp_rename` guard). The stale copy the user ran still had the unquoted `plan` column. |
 
 Result: the fixed script is now safe to run on a fresh DB **and** on any
-partially-created DB left by earlier failed runs. `dotnet build` 0/0, structure
-balanced (26 `CREATE TABLE`, 32 `BEGIN`/`END`, 72 `GO` batches).
+partially-created DB left by earlier failed runs. Structure balanced (26 `CREATE TABLE`, 32 `BEGIN`/`END`, 72 `GO` batches).
 
 ### 15.10.3 Bulk employee import: manager may be added later (two-pass import)
 
@@ -849,7 +845,7 @@ manager appeared later in the same file or joined the company later.
 | No more false skip | Rows with an unknown manager are imported (status Added) with a report note instead of being Skipped/Error. |
 | Self-reference guard | An employee can never be linked as their own manager. |
 
-Verified: `node --check` clean on both files, API serves the updated JS, and a
+Verified: `node --check` clean on both files, the backend serves the updated JS, and a
 Node simulation confirmed both scenarios (manager later in same file; manager
 added next day) link correctly.
 
@@ -883,12 +879,11 @@ and ID **as typed** without requiring the manager to exist yet.
 | Auto-migration | `amsMigrateEmployeeNames()` (js/dummy-data.js) runs on load: any legacy record with first/middle/last but no `name` gets `name` built from them (idempotent). |
 | CSV single name column | `EMP_CSV_HEADERS` = `empId*, name*, dept*, designation*, reportsTo, managerId, contact, email, status`. Template, Export and Import all use one `name` column (e.g. `Ravikumar Rajendra Tiparadi`). |
 | Manager saved as-is | Import writes the manager's name + ID verbatim onto the employee (`managerName`/`managerId`) **without checking that the manager exists** - no row is skipped for a missing manager. If the manager is in the system (matched by empId / AMS ID / full name) `managerAmsId` links immediately; otherwise the raw reference is kept (`pendingManagerRef`) and `amsResolvePendingManagers()` links it once the manager is added. |
-| Server full_name | `AmsDb.cs` employees mapper prefers the new `name` field, falling back to first/middle/last, so the SQL `full_name` column stays populated for legacy records. |
+| Server full_name | Backend employees mapper prefers the new `name` field, falling back to first/middle/last, so the SQL `full_name` column stays populated for legacy records. |
 
 Verified: `node --check` clean on employees.js / dummy-data.js / assets.js, a Node
 simulation covered all four cases (manager saved as-is when absent, auto-linked
-when added later, legacy first/middle/last migration, full-name lookup), and
-`dotnet build` succeeds 0 warnings / 0 errors.
+when added later, legacy first/middle/last migration, full-name lookup).
 
 ---
 

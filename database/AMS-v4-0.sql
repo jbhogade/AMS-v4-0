@@ -28,8 +28,8 @@
    PBKDF2-SHA256 hashed passwords + JWT sessions).
 
    The old dbo.ams_collections table is deliberately NOT dropped - existing
-   databases keep their legacy rows untouched, and the API migrates them into
-   the new per-entity tables on first run (see AmsDb.MigrateLegacyCollections).
+   databases keep their legacy rows untouched, and the backend migrates them
+   into the new per-entity tables on first run (see db.py).
 
    IDEMPOTENT: safe to run more than once (IF NOT EXISTS guards everywhere).
 
@@ -41,9 +41,9 @@
        2. Open this file (AMS-v4-0.sql).
        3. Press F5 / Execute. (If AMS-v4-0 does not exist yet it is created.)
 
-   NOTE: The API (server\AMS.API) ALSO auto-creates the database, schema and
-   seed data on first run, so this script is optional - it exists for manual
-   preparation and as documentation of the schema.
+   NOTE: The Django backend (server\ams_django) ALSO auto-creates the database,
+   schema and seed data on first run, so this script is optional - it exists
+   for manual preparation and as documentation of the schema.
    =============================================================================*/
 
 /* ---- 1. Create the database (if missing) ----------------------------------- */
@@ -86,7 +86,7 @@ END
 GO
 
 /* Legacy JSON collector. Kept so older databases can be migrated into the
-    per-entity tables on first API start (AmsDb.MigrateLegacyCollections). */
+    per-entity tables on first backend start (db.py). */
 IF OBJECT_ID(N'dbo.ams_collections', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.ams_collections (
