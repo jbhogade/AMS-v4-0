@@ -28,25 +28,21 @@ just the direct employee.
 
 ## 2026-12-08 — Argon2id password hashing and static-file hardening
 
-New passwords in **both** backends (ASP.NET API and Django) are hashed with
+New passwords in the Django backend are hashed with
 **Argon2id** (64 MiB memory, 3 passes, 2 lanes) instead of PBKDF2-SHA256.
 Hashes are stored as a PHC string in `ams_users.password_hash`:
 `$argon2id$v=19$m=65536,t=3,p=2$<salt>$<digest>` (base64, no padding). The
 `password_salt` column still holds the 32-char hex salt for schema/seed
 compatibility.
 
-- Byte-compatible across .NET (`Konscious.Security.Cryptography.Argon2`
-  1.3.1) and Python (`argon2-cffi` 25.1.0); verified with a shared test
-  vector.
+- Uses Python `argon2-cffi` 25.1.0; verified with a fixed test vector.
 - **Legacy PBKDF2-SHA256 rows still verify** (100 000 iterations, 32-byte
   digest, upper-case hex), so existing logins keep working without a reset.
 - Seed-account detection now recognises Argon2 hashes, so a real seeded
   password is not overwritten on every restart.
-- `ams_django/requirements.txt` adds `argon2-cffi`; the API csproj adds the
-  Argon2 package.
-- Django's frontend file view and the .NET static guard now block `/server`,
-  `/database`, `.git`, any dotfile segment and `SQL-DB-Backup`/`*.bak`.
-  Previously `GET /server/AMS.API/appsettings.json`,
+- `ams_django/requirements.txt` adds `argon2-cffi`.
+- Django's frontend file view blocks `/server`, `/database`, `.git`, any
+  dotfile segment and `SQL-DB-Backup`/`*.bak`. Previously
   `/server/ams_django/.env` and database dumps were downloadable same-origin.
 
 ## 2026-11-15 — Graphite Teal appearance and split login
@@ -73,12 +69,10 @@ Company address prints only on Laptop Gate Pass. It is not shown on
 Asset / Mobile / SIM Issue Forms, Asset Handover Form, Report Master
 prints, or Report Appearance.
 
-## 2026-11-12 — SQL Server instance auto-detect
+## 2026-11-12 — SQL Server instance auto-detect (removed)
 
-On API startup, probe Server= from appsettings.json, then .\SQLEXPRESS,
-localhost\SQLEXPRESS, and localhost. Use the first instance that answers
-and rewrite only Server= in appsettings.json when it differs. If none
-answer, the file is left unchanged and login stays 503.
+The startup auto-detect feature was removed. The backend now reads
+`AMS_DB_SERVER` from `.env`.
 
 ## 2026-11-11 — Dropdown A-Z sort with PIN-first
 
@@ -155,7 +149,7 @@ IDs are unchanged.
 
 Optional **Model Number** sits beside Mobile Model on Add/Edit. It shows in
 View, CSV, table Make/Model, print Type/Make/Model, import/export. SQL column
-`ams_mobiles.model_number` (Django / .NET maps included).
+`ams_mobiles.model_number`.
 
 New **Swap** action (Replace is unchanged): Assigned↔Assigned or Assigned↔In
 Store. Holders are exchanged. If either phone has a SIM, you must choose
@@ -268,10 +262,9 @@ Hard-refresh (Ctrl+F5) so the browser drops the cached stylesheet.
 
 Startup no longer pays ~28 sequential queries for the business collections.
 
-- **Bulk endpoint:** `GET /api/collections` (ASP.NET Core and Django) returns
-  every collection in a single SQL round-trip
-  (`AmsDb.GetAllCollectionsAsync` / `db.get_all_collections`). The frontend
-  uses it once and falls back to per-collection loads if it fails.
+- **Bulk endpoint:** `GET /api/collections` returns every collection in a
+  single SQL round-trip (`db.get_all_collections`). The frontend uses it once
+  and falls back to per-collection loads if it fails.
 - **ETag / 304:** the bulk response carries an `ETag` built from row counts and
   newest `updated_at`, and the frontend keeps the payload in `sessionStorage`,
   so moving between pages revalidates with a 304 instead of re-downloading.
@@ -287,7 +280,7 @@ Startup no longer pays ~28 sequential queries for the business collections.
   It pre-fills from the selected replacement asset (falling back to the old
   asset) and is saved onto the replacement record.
 
-Restart the API, then hard-refresh (Ctrl+F5).
+Restart the backend, then hard-refresh (Ctrl+F5).
 
 ## 2026-09-27 — Unused connections and page links
 

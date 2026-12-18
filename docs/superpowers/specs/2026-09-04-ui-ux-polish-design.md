@@ -33,7 +33,7 @@ Security). The other three get their own specs later.
 
 ## Constraints
 
-- Do not change database connectivity for ASP.NET Core or Django.
+- Do not change database connectivity.
 - Do not change filter logic, collection saves, print, or CSV import/export
   behavior.
 - Do not touch `js/dummy-data.js` in this round.

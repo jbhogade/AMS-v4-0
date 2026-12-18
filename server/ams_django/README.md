@@ -1,8 +1,7 @@
 # AMS-Django (Django backend)
 
-Behavioral twin of `server/AMS.API` (.NET), sharing the same SQL Server
-`AMS-v4-0` database. Runs side-by-side with the .NET API and serves the
-unchanged AMS-v4-0 frontend same-origin.
+Django backend for AMS-v4-0, backed by the SQL Server `AMS-v4-0` database.
+Serves the unchanged AMS-v4-0 frontend same-origin.
 
 > **On Windows?** Follow [`SETUP-WINDOWS.md`](SETUP-WINDOWS.md) for the full
 > software list and step-by-step process. HTTP: `run-django.bat`. HTTPS:
@@ -94,7 +93,7 @@ and serves API errors as 503 if SQL Server is unreachable.
 | `AMS_DB_USER` / `AMS_DB_PASSWORD` | (empty) | SQL auth; unset => trusted connection |
 | `AMS_DB_TRUST_CERT` | `yes` | `TrustServerCertificate` |
 | `AMS_DB_CONNECT_TIMEOUT` | `15` | login timeout (seconds) |
-| `AMS_JWT_KEY` | .NET default | HS256 signing key (must match .NET if you want tokens to be interchangeable) |
+| `AMS_JWT_KEY` | dev default | HS256 signing key (set a long random value in production) |
 | `AMS_JWT_ISSUER` / `AMS_JWT_AUDIENCE` | `AMS-API` / `AMS-App` | JWT iss/aud |
 | `AMS_JWT_EXPIRY_MINUTES` | `480` | token lifetime |
 | `AMS_ALLOWED_HOSTS` | `*` | comma-separated allowed hosts |
@@ -111,10 +110,8 @@ python -m unittest discover -s ams/tests -t .   # unit tests always run;
 ## Notes
 
 - No ORM models / migrations: the collection engine is raw SQL
-  (`ams/db.py`), an exact port of `AmsDb.cs`. `runserver` is overridden to skip
-  the migration check so the server starts when SQL Server is down.
-- Passwords use Argon2id (PHC string, byte-compatible with the .NET
-  `HashUtils`). Legacy PBKDF2-SHA256 rows still verify, so existing
-  `ams_users` rows work in both backends.
-- Keep the schema DDL in `ams/db.py` in sync with `database/AMS-v4-0.sql` and
-  `AmsDb.cs`.
+  (`ams/db.py`). `runserver` is overridden to skip the migration check so the
+  server starts when SQL Server is down.
+- Passwords use Argon2id (PHC string). Legacy PBKDF2-SHA256 rows still verify,
+  so existing `ams_users` rows keep working.
+- Keep the schema DDL in `ams/db.py` in sync with `database/AMS-v4-0.sql`.

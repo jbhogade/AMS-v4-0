@@ -1,7 +1,6 @@
 """Server-side password strength rule.
 
-Mirrors server/AMS.API/Data/PasswordPolicy.cs so both backends accept the same
-passwords and return the same message.
+All password creation and change paths enforce the same rule and message.
 """
 
 MIN_LENGTH = 8

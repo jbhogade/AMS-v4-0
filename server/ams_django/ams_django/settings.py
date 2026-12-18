@@ -1,8 +1,8 @@
 """
-Django settings for the AMS-v4-0 backend (side-by-side twin of server/AMS.API).
+Django settings for the AMS-v4-0 backend.
 
-Environment-driven configuration. Defaults mirror the .NET appsettings.json so
-the two backends behave identically out of the box.
+Environment-driven configuration with dev defaults so the backend runs out of
+the box.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ except ImportError:
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # The AMS-v4-0 web root (index.html, pages/, js/, css/, assets/) that this
-# backend serves same-origin, exactly like the .NET API's UseStaticFiles.
+# backend serves same-origin.
 FRONTEND_ROOT = BASE_DIR.parent.parent
 
 # Optional .env file next to manage.py (see .env.example). Values in the real
@@ -83,8 +83,7 @@ TEMPLATES: list[dict[str, Any]] = [
 WSGI_APPLICATION = "ams_django.wsgi.application"
 
 # ---- Database (SQL Server via mssql-django / pyodbc) -----------------------
-# Connection string is built from env vars so it can be expressed as a DSN the
-# same way the .NET SqlConnectionStringBuilder produced it.
+# Connection string is built from env vars so it can be expressed as a DSN.
 def _build_connection_string() -> str:
     server = os.environ.get("AMS_DB_SERVER", "localhost")
     name = os.environ.get("AMS_DB_NAME", "AMS-v4-0")
@@ -119,7 +118,7 @@ DATABASES: dict[str, dict[str, Any]] = {
     }
 }
 
-# ---- JWT (parity with AuthController.CreateToken) ---------------------------
+# ---- JWT -------------------------------------------------------------------
 JWT_KEY = os.environ.get("AMS_JWT_KEY", "")
 if not JWT_KEY:
     if not DEBUG:

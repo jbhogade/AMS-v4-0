@@ -30,7 +30,7 @@
    DATABASE / API LAYER  (AMS-v4-0)
    -----------------------------------------------------------------------------
    The AMS-v4-0 portal is backed by the SQL Server database "AMS-v4-0" reached
-   through the ASP.NET Core API (server\AMS.API). Business data lives in
+   through the Django API (server/ams_django). Business data lives in
    per-entity SQL tables (plus data_json on each row). This layer loads every
    collection into the global arrays below at startup and PUTs a collection
    back to the API whenever the in-memory data changes. SQL Server is the
@@ -197,7 +197,7 @@ async function amsApiFetch(path, opts) {
     try {
         res = await fetch(AMS_API_BASE + path, opts);
     } catch (e) {
-        throw new Error("Cannot reach the AMS-v4-0 API. Start server\\AMS.API (dotnet run) and refresh.");
+        throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
     }
     /* One transparent retry after a silent refresh: an expired-but-refreshable
        token recovers instead of aborting (and discarding) the caller's write. */
@@ -366,7 +366,7 @@ async function amsFetchAllCollections() {
     try {
         res = await fetch(AMS_API_BASE + "/api/collections", { method: "GET", headers: headers });
     } catch (e) {
-        throw new Error("Cannot reach the AMS-v4-0 API. Start server\\AMS.API (dotnet run) and refresh.");
+        throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
     }
     if (res.status === 304) {
         if (cache && amsCollectionsPayloadUsable(cache.data)) return cache.data;
@@ -376,7 +376,7 @@ async function amsFetchAllCollections() {
                 headers: amsCollectionsAuthHeaders()
             });
         } catch (e) {
-            throw new Error("Cannot reach the AMS-v4-0 API. Start server\\AMS.API (dotnet run) and refresh.");
+            throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
         }
     }
     if (!res.ok) {

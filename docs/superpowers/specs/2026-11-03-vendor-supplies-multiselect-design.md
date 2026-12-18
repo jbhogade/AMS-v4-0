@@ -20,8 +20,8 @@ Vendor Master Supplies can store multiple Vendor Category values on one vendor (
 Widen `dbo.ams_vendors.category` from NVARCHAR(200) to NVARCHAR(250).
 
 - CREATE TABLE uses NVARCHAR(250) for new databases.
-- Idempotent ALTER COLUMN NVARCHAR(250) in C# bootstrap, Django bootstrap, and `database/AMS-TEST.sql` (then the v4 copies).
-- Restart the AMS API so bootstrap applies. Do not run SQL by hand unless the API cannot CREATE/ALTER.
+- Idempotent ALTER COLUMN NVARCHAR(250) in the Django bootstrap (`db.py`) and `database/AMS-v4-0.sql`.
+- Restart the Django backend so bootstrap applies. Do not run SQL by hand unless the backend cannot CREATE/ALTER.
 
 ## UI
 

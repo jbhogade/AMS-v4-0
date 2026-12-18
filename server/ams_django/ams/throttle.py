@@ -2,7 +2,7 @@
 
 After MAX_FAILURES failures inside WINDOW the username (and the client IP) is
 locked for LOCK_DURATION. Single-process app, so a module-level dict guarded by
-a lock is enough. Mirrors server/AMS.API/Data/LoginThrottle.cs.
+a lock is enough.
 """
 
 import threading

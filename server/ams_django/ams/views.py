@@ -1,8 +1,7 @@
 """API + frontend views for the AMS-v4-0 Django backend.
 
-Endpoint behavior (status codes, payloads, role gates, error messages) mirrors
-server/AMS.API/Controllers so the frontend is fully interchangeable between the
-.NET API and this Django backend.
+Endpoint behavior (status codes, payloads, role gates, error messages) is
+implemented here and serves the frontend same-origin.
 """
 
 import json
@@ -601,12 +600,12 @@ def backup(request):
         )
 
 
-# ---- frontend serving (same-origin, mirrors .NET UseStaticFiles) -------------
+# ---- frontend serving (same-origin static files) ----------------------------
 
-# Mirror the .NET static-file guard: never expose backend sources, SQL scripts,
-# git metadata, dotfiles, or database backups through the frontend catch-all.
-# appsettings.json (inside server/) holds the DB connection and may hold the JWT
-# key, and SQL-DB-Backup/*.bak are full database dumps.
+# Static-file guard: never expose backend sources, SQL scripts, git metadata,
+# dotfiles, or database backups through the frontend catch-all.
+# server/ holds the Django backend and its .env (DB connection, JWT key), and
+# SQL-DB-Backup/*.bak are full database dumps.
 _BLOCKED_TOP_LEVEL = {"server", "database", ".git", "sql-db-backup"}
 
 
