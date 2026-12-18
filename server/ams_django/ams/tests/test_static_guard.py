@@ -13,7 +13,7 @@ class StaticGuardTests(unittest.TestCase):
     def test_blocks_backend_sources_and_secrets(self):
         for path in (
             "server/ams_django/.env",
-            "database/AMS-TEST.sql",
+            "database/AMS-v4-0.sql",
             ".git/config",
             ".env",
         ):
@@ -21,7 +21,7 @@ class StaticGuardTests(unittest.TestCase):
 
     def test_blocks_database_backups(self):
         for path in (
-            "SQL-DB-Backup/AMS-Test-20261208-120000.bak",
+            "SQL-DB-Backup/AMS-v4-0-20261208-120000.bak",
             "sql-db-backup/x.bak",
             "somewhere/dump.BAK",
         ):
