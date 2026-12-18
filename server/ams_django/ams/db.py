@@ -1166,6 +1166,7 @@ SEED_LOOKUPS = {
         {"termId":"PT-018","text":"Any loss, theft, or misuse must be reported to IT/Admin immediately.","usedOn":"SIM Card Issue Form","sortOrder":40,"active":true},
         {"termId":"PT-019","text":"This form must be retained for company records and produced upon SIM return or audit.","usedOn":"SIM Card Issue Form","sortOrder":50,"active":true}
     ]""",
+    "portalPrefs": """{"portalName":"Asset Manager","fontSize":"md","pageSize":20,"toastEnabled":true}""",
 }
 
 
@@ -1374,6 +1375,7 @@ def _build_table_defs():
         TableDef("roleAccess", "ams_documents", fixed_key="roleAccess", is_document=True, columns=[]),
         TableDef("reportPrefs", "ams_documents", fixed_key="reportPrefs", is_document=True, columns=[]),
         TableDef("accessRights", "ams_documents", fixed_key="accessRights", is_document=True, columns=[]),
+        TableDef("portalPrefs", "ams_documents", fixed_key="portalPrefs", is_document=True, columns=[]),
     ]
     return defs
 

@@ -29,7 +29,7 @@ class RegistryTests(unittest.TestCase):
             "reportPrefs", "users", "exitRecords", "consumableLog", "sparePartLog",
             "simCards", "simOperators", "simPlans", "consumableCategories",
             "consumableUnits", "sparePartCategories", "vendorCategories", "printTerms",
-            "assignmentEvents", "activityLog",
+            "assignmentEvents", "activityLog", "portalPrefs",
         }
         self.assertEqual(ALLOWED_KEYS, expected)
         self.assertEqual(len(TABLE_DEFS), len(expected))
@@ -37,7 +37,7 @@ class RegistryTests(unittest.TestCase):
             self.assertIsNotNone(KEY_INDEX.get(d.key))
 
     def test_document_collections_have_fixed_keys(self):
-        for key in ("company", "roleAccess", "reportPrefs", "accessRights"):
+        for key in ("company", "roleAccess", "reportPrefs", "accessRights", "portalPrefs"):
             d = KEY_INDEX[key]
             self.assertTrue(d.is_document)
             self.assertIsNotNone(d.fixed_key)
