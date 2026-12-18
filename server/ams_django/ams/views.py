@@ -8,6 +8,7 @@ server/AMS.API/Controllers so the frontend is fully interchangeable between the
 import json
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -78,10 +79,11 @@ def require_auth(view):
             token_version = int(claims.get("token_version"))
         except (TypeError, ValueError):
             return JsonResponse({"error": "Unauthorized."}, status=401)
-        # Logout revokes only the caller's own token (its jti); the user-wide
-        # token_version still guards password changes / admin resets.
+        # Logout revokes only the caller's own token (its jti). The session
+        # ledger is authoritative: a validly-signed token with a missing,
+        # expired, or revoked session row is rejected.
         jti = claims.get("jti")
-        if jti and db.is_token_revoked(jti):
+        if not db.is_session_valid(jti):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         if (
             user is None
@@ -181,12 +183,38 @@ def login(request):
         db.log_security_event("login_failure", username, None, reason, ip)
         return JsonResponse({"error": "Invalid username or password."}, status=401)
 
+    jti = str(uuid.uuid4())
+    expires_at = datetime.now(tz=timezone.utc) + timedelta(
+        minutes=getattr(settings, "JWT_EXPIRY_MINUTES", 480)
+    )
+    max_sessions = int(getattr(settings, "MAX_CONCURRENT_SESSIONS", 3))
+    try:
+        blocked = db.create_session(jti, user["username"], expires_at, max_sessions)
+    except pyodbc.Error:
+        return _db_error()
+    if blocked is not None:
+        db.log_security_event(
+            "login_blocked", user["username"], None, "max sessions", ip
+        )
+        return JsonResponse(
+            {
+                "error": (
+                    f"This account is already signed in on {blocked} systems. "
+                    "Sign out of one to continue."
+                ),
+                "code": "session_limit",
+                "maxSessions": max_sessions,
+            },
+            status=409,
+        )
+
     throttle.record_success(username)
     db.log_security_event("login_success", user["username"], user["username"], None, ip)
     name = user["display_name"] or user["linked_employee"] or user["username"]
     token = crypto.create_token(
         user["username"], user["role"], name, settings,
         token_version=user.get("token_version") or 0,
+        jti=jti,
     )
     return JsonResponse({
         "token": token,
@@ -230,14 +258,28 @@ def logout(request):
 
 @require_auth
 def refresh(request):
-    """Exchange a still-valid token for a fresh one with a renewed expiry."""
+    """Exchange a still-valid token for a fresh one with a renewed expiry.
+
+    The session keeps its jti (same slot, so the concurrent-login cap is
+    unaffected), and its expiry is extended.
+    """
     if request.method != "POST":
         return HttpResponse(status=405)
     user = request.user
+    jti = (getattr(request, "claims", {}) or {}).get("jti")
+    expires_at = datetime.now(tz=timezone.utc) + timedelta(
+        minutes=getattr(settings, "JWT_EXPIRY_MINUTES", 480)
+    )
+    try:
+        db = get_db()
+        db.touch_session(jti, expires_at)
+    except pyodbc.Error:
+        return _db_error()
     name = user["display_name"] or user["linked_employee"] or user["username"]
     token = crypto.create_token(
         user["username"], user["role"], name, settings,
         token_version=user.get("token_version") or 0,
+        jti=jti,
     )
     return JsonResponse({"token": token})
 
@@ -293,15 +335,26 @@ def me(request):
     updated = db.find_user(request.username) or user
     profile = profile_dict(updated)
     if new_password:
-        # The password change bumped token_version, invalidating the old token.
-        # Re-issue one so this session stays signed in.
+        # The password change bumped token_version, invalidating every token.
+        # Drop the now-dead session rows and seed a fresh one for the
+        # replacement token returned to this still-signed-in client.
         db.log_security_event(
             "password_change", request.username, request.username, None, _client_ip(request)
         )
+        new_jti = str(uuid.uuid4())
+        expires_at = datetime.now(tz=timezone.utc) + timedelta(
+            minutes=getattr(settings, "JWT_EXPIRY_MINUTES", 480)
+        )
+        try:
+            db.revoke_all_sessions(updated["username"])
+            db.create_session(new_jti, updated["username"], expires_at, 10 ** 6)
+        except pyodbc.Error:
+            return _db_error()
         name = updated["display_name"] or updated["linked_employee"] or updated["username"]
         profile["token"] = crypto.create_token(
             updated["username"], updated["role"], name, settings,
             token_version=updated.get("token_version") or 0,
+            jti=new_jti,
         )
     return JsonResponse(profile)
 
@@ -408,6 +461,10 @@ def user_detail(request, username):
                 "user_update", username, request.username, None, _client_ip(request)
             )
             if new_password:
+                # A password reset bumps token_version (killing every token), so
+                # the old session rows are dead weight that would otherwise keep
+                # occupying the user's session slots.
+                db.revoke_all_sessions(username)
                 db.log_security_event(
                     "password_change", username, request.username, "admin reset",
                     _client_ip(request),

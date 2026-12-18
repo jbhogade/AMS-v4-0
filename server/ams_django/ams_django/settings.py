@@ -129,6 +129,9 @@ JWT_ISSUER = os.environ.get("AMS_JWT_ISSUER", "AMS-API")
 JWT_AUDIENCE = os.environ.get("AMS_JWT_AUDIENCE", "AMS-App")
 JWT_EXPIRY_MINUTES = int(os.environ.get("AMS_JWT_EXPIRY_MINUTES", "480"))
 
+# How many systems/browsers one account may be signed in on at once.
+MAX_CONCURRENT_SESSIONS = int(os.environ.get("AMS_MAX_SESSIONS", "3"))
+
 # The seeded operator/admin accounts must not ship with the documented
 # development passwords. Fail closed (like SECRET_KEY / JWT_KEY) unless both are
 # supplied when DEBUG is off.
