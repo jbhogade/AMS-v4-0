@@ -147,16 +147,18 @@ On Windows you can instead use `run-django.bat` (see `server/ams_django/SETUP-WI
 
 Sign in, then use the Theme dropdown (top-right, also on the login page).
 Default Theme is **Graphite Teal**. Theme and desktop sidebar Show/Hide are
-stored per signed-in username. Apple / macOS / iOS / iPadOS Style UI is removed.
+stored per signed-in username in SQL Server (`ams_user_preferences`), not
+browser storage. Apple / macOS / iOS / iPadOS Style UI is removed.
 
 ## Themes
 
 One Theme dropdown. Nine palettes. Default is **Graphite Teal**. Old saved
 names map in `js/theme.js` (`dark-grey` -> graphite, `lite` -> paper,
 `purple` -> plum, `dark-gold` -> gold, plus older aliases). Signed-in users
-keep their own Theme and sidebar pin (`ams-theme-by-user`,
-`ams-sidebar-show-by-user`). Login uses the shared Theme picker until
-someone signs in.
+keep their own Theme and sidebar pin in SQL Server (`dbo.ams_user_preferences`,
+served by `GET/PUT /api/auth/preferences`); legacy `ams-theme-by-user` /
+`ams-sidebar-show-by-user` keys are migrated once and removed. Login uses the
+shared Theme picker until someone signs in.
 
 | Theme         | Type  | Notes                                      |
 | ------------- | ----- | ------------------------------------------ |

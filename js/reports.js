@@ -81,7 +81,7 @@ function amsClassifyEvent(action) {
     if (a === "Reassigned") return "Reassign";
     if (a === "Assign" || a === "Assigned - New") return "Assign";
     if (a === "Return" || a === "Returned") return "Return";
-    if (a.startsWith("Replaced by") || a.startsWith("Added to Inventory (Replacement")) return "Replace";
+    if (a.startsWith("Replaced by") || a.startsWith("Replaced old asset") || a.startsWith("Added to Inventory (Replacement")) return "Replace";
     if (a === "Added to Inventory" || a.startsWith("Added to Inventory (Import")) return "New Entry";
     if (a === "Retired / Scrapped") return "Retire";
     if (a === "Not Working") return "Fault";

@@ -32,7 +32,7 @@ class PasswordPolicyTests(unittest.TestCase):
 
 class AccessTierTests(unittest.TestCase):
     def test_business_data_requires_standard(self):
-        for key in ("assets", "employees", "simCards", "vendors", "activityLog"):
+        for key in ("assets", "employees", "simCards", "vendors", "activityLog", "notifications"):
             self.assertTrue(access.can_write("Standard User", key), key)
             self.assertFalse(access.can_write("Viewer (Read-Only)", key), key)
             self.assertTrue(access.can_write("Admin", key), key)
@@ -142,3 +142,55 @@ class TokenJtiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PreferenceValidationTests(unittest.TestCase):
+    def test_valid_themes(self):
+        from ams.db import VALID_THEMES
+        from ams.views import _validate_theme
+        for theme in VALID_THEMES:
+            self.assertEqual(_validate_theme(theme), theme)
+
+    def test_rejects_unknown_or_non_string_theme(self):
+        from ams.views import _validate_theme
+        for value in ("", "neon", "OBSIDIAN", None, 7):
+            self.assertIsNone(_validate_theme(value))
+
+    def test_profile_dict_includes_preferences(self):
+        from ams.views import profile_dict
+        user = {
+            "username": "alice",
+            "role": "Standard User",
+            "display_name": "",
+            "linked_employee": "",
+            "email": "alice@example.com",
+            "contact_no": None,
+            "address": None,
+            "dob": None,
+            "gender": None,
+            "site": None,
+            "remarks": None,
+        }
+        profile = profile_dict(user, {"theme": "copper", "sidebarPinned": True})
+        self.assertEqual(profile["theme"], "copper")
+        self.assertTrue(profile["sidebarPinned"])
+        self.assertEqual(profile["name"], "alice")
+
+    def test_profile_dict_defaults_preferences(self):
+        from ams.views import profile_dict
+        user = {
+            "username": "bob",
+            "role": "Viewer (Read-Only)",
+            "display_name": "Bob",
+            "linked_employee": None,
+            "email": None,
+            "contact_no": None,
+            "address": None,
+            "dob": None,
+            "gender": None,
+            "site": None,
+            "remarks": None,
+        }
+        profile = profile_dict(user)
+        self.assertEqual(profile["theme"], "obsidian")
+        self.assertFalse(profile["sidebarPinned"])

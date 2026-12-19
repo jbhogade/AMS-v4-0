@@ -1,5 +1,39 @@
 # AMS-v4-0 change log
 
+## 2026-12-19 — Replace with Old Asset (NO OLD RECORD)
+
+The Replace flow on Assets and Mobiles now has a `Replaced with Old Asset
+(NO OLD RECORD)` option for a previous asset that has no record in the
+system (e.g. an old printer held by a team or ex-employee). Submitting it
+keeps the current (new) asset's assignment/status, sets `noOldRecord`, records
+the reason/note in lifecycle history (`Replaced old asset (NO OLD RECORD) -
+replacement recorded`) and leaves the new asset as the replacement record. The
+View modal shows the NO OLD RECORD marker and Reports/Distribution classify the
+event as Replace. Spec:
+`docs/superpowers/specs/2026-12-19-replace-old-asset-no-record-design.md`.
+
+## 2026-12-19 — Theme, sidebar pin, notifications in SQL Server
+
+Theme and desktop sidebar Show/Hide are no longer authoritative in
+`localStorage`. Each user's preference lives in `dbo.ams_user_preferences`
+(`GET/PUT /api/auth/preferences`, also returned by login and `/api/auth/me`),
+validated against the 7 glass themes (`obsidian` default; unknown theme -> 400).
+Sidebar pin is `sidebarPinned` in the same row. Session mirrors both so every
+page renders the right appearance immediately; SQL is the source of truth.
+
+The bell notification list is now a Standard+ collection (`notifications`,
+`dbo.ams_notifications`, one row per notification) instead of browser storage.
+The bell keeps only an in-memory mirror (max 50); `amsNotifications` is never
+written back to `localStorage`.
+
+Legacy localStorage keys (`ams-theme-by-user`, `ams-sidebar-show-by-user`,
+`ams_notifications`) are one-time migration inputs: they seed the SQL row only
+when it still holds defaults, are never allowed to overwrite an existing
+non-default server preference, and are removed after a successful save. The
+login page keeps the shared `ams-theme` fallback for display only.
+
+Spec: `docs/superpowers/specs/2026-12-19-sql-user-preferences-notifications-design.md`.
+
 ## 2026-12-10 — SQL database backup
 
 The SQL Database Backup tab is now visible to Super Root and Supreme Root

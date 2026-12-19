@@ -904,6 +904,9 @@ when added later, legacy first/middle/last migration, full-name lookup).
 | purple       | v4-0 only     |
 
 > Result: **11 themes**. Overlapping names keep v4-0's palette (newer).
+>
+> Superseded 2026-12-10: AMS-Test now uses the seven glass themes from v4-2
+> (`obsidian` default, see `docs/superpowers/specs/2026-12-10-ams-test-theme-migration-design.md`).
 
 ## Known naming/CSS-variable difference (v3-3 -> v4-0 mapping)
 
@@ -922,3 +925,51 @@ When porting v3-3 CSS, translate its variables to v4-0's set:
 | `--danger/success/warning` | same names  |
 | `--font-ui`        | v4-0 uses body font stack |
 | `--font-data`      | v4-0 uses `--font-mono` if present |
+
+---
+
+## 2026-12-19 — SQL-backed user preferences and notifications
+
+Both repos (`AMS-Test` and `AMS-v4-0`) carry the same change:
+
+- `dbo.ams_user_preferences` (`username` PK, `theme`, `sidebar_pinned`,
+  `updated_at`) + `dbo.ams_notifications` (one row per notification, index on
+  `notif_time`). Idempotent DDL in `server/ams_django/ams/db.py` and
+  `database/AMS-TEST.sql` / `database/AMS-v4-0.sql`.
+- `GET/PUT /api/auth/preferences` (validated against the 7 themes, default
+  `obsidian`); `login`, `GET /api/auth/me`, `PUT /api/auth/me` also return
+  `theme` and `sidebarPinned`. `notifications` is a Standard+ business
+  collection (`key_field=None`).
+- Frontend: `amsLoadUserPreferences()` / `amsSaveUserPreferences()`,
+  `amsApplyPreferencesToSession()` in `js/dummy-data.js`; `theme.js`,
+  `layout.js`, `login.js`, `profile.js` read/write the SQL-backed preferences
+  through the session mirror. Bell list is in-memory only
+  (`AMS_DUMMY_NOTIFICATIONS`, max 50) and saves via the `notifications`
+  collection.
+- Legacy localStorage keys (`ams-theme`, `ams-theme-by-user`,
+  `ams-sidebar-show`, `ams-sidebar-show-by-user`, `ams_notifications`) are
+  one-time migration inputs; they seed the SQL row only when it still holds
+  defaults and are removed after a successful save. Login page keeps the
+  shared `ams-theme` fallback for display only.
+- Tests: `ams/tests/test_static_guard.py` allows both branding variants;
+  `test_engine.py` / `test_security.py` / `test_integration.py` cover
+  `notifications` and preferences (`PreferenceValidationTests`, round-trips).
+
+---
+
+## 2026-12-19 — Replace with Old Asset (NO OLD RECORD)
+
+Frontend-only change carried by both repos (assets + mobiles):
+
+- Replace Source dropdown gains a sentinel option `Replaced with Old Asset (NO
+  OLD RECORD)` (`AMS_REPLACE_NO_OLD_RECORD = "__NO_OLD_ASSET_RECORD__"`) on
+  `js/assets.js` and `js/mobiles.js`, always present after In-Store candidates.
+- `js/assets.js` / `js/mobiles.js`: `amsUpdateReplaceSelected`,
+  `amsRenderReplaceAccessories`, `amsSubmitReplaceForm` and new
+  `amsSubmitReplaceNoOldRecord` keep the current asset's assignment/status,
+  set `noOldRecord`, history `"Replaced old asset (NO OLD RECORD) - replacement
+  recorded"`, and show the marker in the View modal.
+- History classifiers map `"Replaced old asset"` to Replace in
+  `js/assets.js`, `js/mobiles.js`, `js/reports.js`, `js/asset-distribution.js`.
+- Hints in `pages/assets.html` / `pages/mobiles.html` mention the option.
+- Spec: `docs/superpowers/specs/2026-12-19-replace-old-asset-no-record-design.md`.

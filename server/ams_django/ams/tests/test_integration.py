@@ -4,6 +4,7 @@ Skipped automatically when the database is unreachable (e.g. this build
 environment). Run with the DB up:  python3 -m unittest ams.tests.test_integration
 """
 
+import json
 import os
 import unittest
 
@@ -46,6 +47,23 @@ class CollectionIntegrationTests(unittest.TestCase):
     def test_clear(self):
         DB.save_collection("simOperators", "[]")
         self.assertEqual(DB.get_collection("simOperators"), "[]")
+
+    def test_notifications_round_trip(self):
+        DB.save_collection("notifications", "[]")
+        payload = json.dumps([
+            {"time": "2026-12-19T10:00:00Z", "type": "info",
+             "message": "Test notification", "actorUsername": "operator.sys",
+             "actorRole": "Supreme Root", "page": "Assets"},
+            {"time": "2026-12-19T11:00:00Z", "type": "success",
+             "message": "Second notification", "actorUsername": "testadmin",
+             "actorRole": "Super Root", "page": "Dashboard"},
+        ])
+        DB.save_collection("notifications", payload)
+        stored = DB.get_collection("notifications")
+        self.assertIsNotNone(stored)
+        self.assertIn("Test notification", stored)
+        self.assertIn("Second notification", stored)
+        DB.save_collection("notifications", "[]")
 
 
 @unittest.skipUnless(db_available(), "AMS-v4-0 SQL Server database not reachable")
@@ -94,6 +112,32 @@ class UserIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(user)
         self.assertEqual(user["role"], "Supreme Root")
         self.assertTrue(DB.verify_password(user, "Sr#Ops@2026"))
+
+    def test_user_preferences_round_trip(self):
+        username = "django_it_prefs"
+        DB.create_user(username, "Password@123", "Standard User", None, None, None, True)
+        try:
+            defaults = DB.get_user_preferences(username)
+            self.assertEqual(defaults, {"theme": "obsidian", "sidebarPinned": False})
+
+            saved = DB.save_user_preferences(username, "emerald", True)
+            self.assertEqual(saved, {"theme": "emerald", "sidebarPinned": True})
+            self.assertEqual(
+                DB.get_user_preferences(username),
+                {"theme": "emerald", "sidebarPinned": True},
+            )
+
+            DB.save_user_preferences(username, "slate", False)
+            self.assertEqual(
+                DB.get_user_preferences(username),
+                {"theme": "slate", "sidebarPinned": False},
+            )
+
+            # Invalid stored theme falls back to the default on read.
+            DB.save_user_preferences(username, "not-a-theme", False)
+            self.assertEqual(DB.get_user_preferences(username)["theme"], "obsidian")
+        finally:
+            DB.delete_user(username)
 
 
 if __name__ == "__main__":

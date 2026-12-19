@@ -679,6 +679,33 @@ BEGIN
         CONSTRAINT PK_ams_activity_log PRIMARY KEY (row_id)
     );
 END;
+
+IF OBJECT_ID(N'dbo.ams_notifications', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_notifications (
+        row_id         BIGINT IDENTITY(1,1) NOT NULL,
+        record_key     NVARCHAR(200) NOT NULL,
+        notif_time     NVARCHAR(40)  NULL,
+        notif_type     NVARCHAR(50)  NULL,
+        message        NVARCHAR(1000) NULL,
+        actor_username NVARCHAR(100) NULL,
+        actor_role     NVARCHAR(50)  NULL,
+        page           NVARCHAR(200) NULL,
+        data_json      NVARCHAR(MAX) NOT NULL,
+        updated_at     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_ams_notifications PRIMARY KEY (row_id)
+    );
+END;
+
+IF OBJECT_ID(N'dbo.ams_user_preferences', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_user_preferences (
+        username        NVARCHAR(100)  NOT NULL PRIMARY KEY,
+        theme           NVARCHAR(50)   NULL,
+        sidebar_pinned  BIT            NOT NULL DEFAULT 0,
+        updated_at      DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
 """
 
 SCHEMA_ALTERS_SQL = """
@@ -1076,6 +1103,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_assignment_events
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_activity_log_time' AND object_id = OBJECT_ID(N'dbo.ams_activity_log'))
     AND COL_LENGTH(N'dbo.ams_activity_log', N'log_time') IS NOT NULL
     CREATE INDEX IX_ams_activity_log_time ON dbo.ams_activity_log(log_time);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_notifications_time' AND object_id = OBJECT_ID(N'dbo.ams_notifications'))
+    AND COL_LENGTH(N'dbo.ams_notifications', N'notif_time') IS NOT NULL
+    CREATE INDEX IX_ams_notifications_time ON dbo.ams_notifications(notif_time);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_security_log_time' AND object_id = OBJECT_ID(N'dbo.ams_security_log'))
     AND OBJECT_ID(N'dbo.ams_security_log', N'U') IS NOT NULL
     CREATE INDEX IX_ams_security_log_time ON dbo.ams_security_log(event_time);
@@ -1367,6 +1397,11 @@ def _build_table_defs():
             c("actor_username", "actorUsername"), c("page", "page"),
             c("log_type", "type"), c("message", "message"),
         ]),
+        TableDef("notifications", "ams_notifications", key_field=None, columns=[
+            c("notif_time", "time"), c("notif_type", "type"),
+            c("message", "message"), c("actor_username", "actorUsername"),
+            c("actor_role", "actorRole"), c("page", "page"),
+        ]),
         TableDef("company", "ams_company", fixed_key="company", is_document=True, columns=[
             c("name", "companyName"), c("address", "address"), c("slogan", "slogan"),
             c("hr_admin_contact", "hrAdminContact"), c("head_title", "headTitle"),
@@ -1388,6 +1423,13 @@ KEY_INDEX = {d.key: d for d in TABLE_DEFS}
 class CollectionSaveError(Exception):
     def __init__(self, collection, key_field, key_value):
         super().__init__(f"Duplicate {key_field} '{key_value}' in collection '{collection}'.")
+
+
+VALID_THEMES = (
+    "obsidian", "slate", "midnight", "emerald",
+    "amethyst", "copper", "arctic",
+)
+DEFAULT_THEME = "obsidian"
 
 
 # ---------------------------------------------------------------------------
@@ -1719,6 +1761,52 @@ class AmsDb:
         "username, password_hash, password_salt, role, linked_employee, email, remarks, active, "
         "display_name, contact_no, address, dob, gender, token_version"
     )
+
+    def get_user_preferences(self, username):
+        """Return the per-user UI preferences row (theme, sidebar pin)."""
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT theme, sidebar_pinned FROM dbo.ams_user_preferences WHERE username = ?;",
+                [username],
+            )
+            row = cur.fetchone()
+            theme = row[0] if row and row[0] in VALID_THEMES else DEFAULT_THEME
+            pinned = bool(row[1]) if row else False
+            return {"theme": theme, "sidebarPinned": pinned}
+        finally:
+            conn.close()
+
+    def save_user_preferences(self, username, theme, sidebar_pinned):
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT COUNT(1) FROM dbo.ams_user_preferences WHERE username = ?;",
+                [username],
+            )
+            exists = (cur.fetchone()[0] or 0) > 0
+            if exists:
+                cur.execute(
+                    "UPDATE dbo.ams_user_preferences "
+                    "SET theme = ?, sidebar_pinned = ?, updated_at = SYSUTCDATETIME() "
+                    "WHERE username = ?;",
+                    [theme, bool(sidebar_pinned), username],
+                )
+            else:
+                cur.execute(
+                    "INSERT INTO dbo.ams_user_preferences (username, theme, sidebar_pinned) "
+                    "VALUES (?, ?, ?);",
+                    [username, theme, bool(sidebar_pinned)],
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+        return {"theme": theme, "sidebarPinned": bool(sidebar_pinned)}
 
     def _row_to_user(self, row):
         return {

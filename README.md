@@ -176,16 +176,18 @@ HTTPS on the same port at the same time.
 
 Sign in, then use the Theme dropdown (top-right, also on the login page).
 Default Theme is **Obsidian** (glass). Theme and desktop sidebar Show/Hide are
-stored per signed-in username. Apple / macOS / iOS / iPadOS Style UI is removed.
+stored per signed-in username in SQL Server (`ams_user_preferences`), not
+browser storage. Apple / macOS / iOS / iPadOS Style UI is removed.
 
 ## Themes
 
 One Theme dropdown. Seven glass palettes. Default is **Obsidian**. Old saved
 names map in `js/theme.js` (`graphite` -> obsidian, `forest` -> emerald,
 `plum` -> amethyst, `gold` -> copper, `ice`/`paper` -> arctic, plus older
-aliases). Signed-in users keep their own Theme and sidebar pin
-(`ams-theme-by-user`, `ams-sidebar-show-by-user`). Login uses the shared Theme
-picker until someone signs in.
+aliases). Signed-in users keep their own Theme and sidebar pin in SQL Server
+(`dbo.ams_user_preferences`, served by `GET/PUT /api/auth/preferences`); legacy
+`ams-theme-by-user` / `ams-sidebar-show-by-user` keys are migrated once and
+removed. Login uses the shared Theme picker until someone signs in.
 
 Panels are translucent with a `backdrop-filter` blur; the frozen table columns
 (first two + Actions) use opaque `--bg-card-solid` / `--bg-elevated-solid`

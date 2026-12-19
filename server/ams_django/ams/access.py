@@ -23,7 +23,7 @@ _ROLE_RANK = {
 _BUSINESS_KEYS = frozenset({
     "assets", "employees", "consumables", "spareParts", "accessories", "mobiles",
     "simCards", "vendors", "exitRecords", "consumableLog", "sparePartLog",
-    "assignmentEvents", "activityLog", "reportPrefs", "portalPrefs",
+    "assignmentEvents", "activityLog", "notifications", "reportPrefs", "portalPrefs",
 })
 
 _MASTER_KEYS = frozenset({

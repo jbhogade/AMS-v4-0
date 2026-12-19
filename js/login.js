@@ -90,19 +90,17 @@
                 address: result.address,
                 dob: result.dob,
                 gender: result.gender,
-                site: result.site
+                site: result.site,
+                theme: result.theme,
+                sidebarPinned: result.sidebarPinned
             });
             /* A fresh login should start from the account's real role, not a
                stale role-simulator override left over from earlier testing. */
             try { localStorage.removeItem("ams_viewing_as_role"); } catch (e) { /* storage unavailable */ }
-            var userKey = String(result.username || "").trim().toLowerCase();
-            if (typeof applyTheme === "function") {
-                var map = (typeof amsReadThemeMap === "function") ? amsReadThemeMap() : {};
-                if (userKey && map[userKey]) {
-                    applyTheme(map[userKey]);
-                } else {
-                    applyTheme(document.documentElement.getAttribute("data-theme"));
-                }
+            if (typeof amsApplyPreferencesToSession === "function") {
+                amsApplyPreferencesToSession({ theme: result.theme, sidebarPinned: result.sidebarPinned });
+            } else if (typeof amsApplyThemeToDom === "function" && result.theme) {
+                amsApplyThemeToDom(result.theme);
             }
             window.location.replace("index.html");
         }).catch(function (err) {
