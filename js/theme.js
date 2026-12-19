@@ -6,8 +6,10 @@
 #              not used.
 #
 #  HOW IT WORKS :
-#    - Theme name is saved per signed-in username (ams-theme-by-user).
-#    - Login page (no session) uses the shared ams-theme key.
+#    - Signed-in theme lives in SQL Server (ams_user_preferences) via
+#      GET/PUT /api/auth/preferences; the session mirrors it (session.theme).
+#    - Login page (no session) only reads the shared ams-theme fallback.
+#    - Legacy localStorage keys are migrated once and then removed.
 #    - Seven glass themes. Old names map via THEME_ALIASES.
 #
 #  TO ADD A NEW THEME :
@@ -74,28 +76,58 @@ function amsNormalizeThemeName(name) {
     if (THEME_ALIASES[name]) return THEME_ALIASES[name];
     return THEMES.some(t => t.name === name) ? name : DEFAULT_THEME;
 }
+/* Alias kept for callers that ask for the canonical theme id. */
+function amsNormalizeTheme(name) { return amsNormalizeThemeName(name); }
+
+/* Re-apply the current signed-in preferences (called after login/me load). */
+function amsPreviewApplyUserPreferences() {
+    const session = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (!session || !session.token) return;
+    if (session.theme) amsApplyThemeToDom(amsNormalizeThemeName(session.theme));
+    if (typeof amsApplySidebarMode === "function") amsApplySidebarMode();
+}
+
+function amsApplyThemeToDom(name) {
+    const normalized = amsNormalizeThemeName(name);
+    document.documentElement.setAttribute("data-theme", normalized);
+    document.documentElement.removeAttribute("data-ui-style");
+    document.querySelectorAll("#theme-select").forEach(sel => { sel.value = normalized; });
+    if (typeof markSelectedTheme === "function") {
+        try { markSelectedTheme(); } catch (e) { /* settings page not present */ }
+    }
+    return normalized;
+}
 
 /* ---- Apply a theme by name -------------------------------------------------- */
-function applyTheme(themeName) {
-    const name = amsNormalizeThemeName(themeName);
-    document.documentElement.setAttribute("data-theme", name);
-    document.documentElement.removeAttribute("data-ui-style");
+function applyTheme(themeName, opts) {
+    const name = amsApplyThemeToDom(themeName);
+    const session = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (session && session.token) {
+        if (typeof amsSaveUserPreferences === "function") amsSaveUserPreferences({ theme: name });
+        return;
+    }
+    /* No signed-in user (login page): shared display-only fallback. */
     try { localStorage.setItem(THEME_STORAGE_KEY, name); } catch (e) { /* storage unavailable */ }
+    if (opts && opts.noUserMap) return;
     const user = amsThemeUserKey();
     if (user) {
         const map = amsReadThemeMap();
         map[user] = name;
         amsWriteThemeMap(map);
     }
-    document.querySelectorAll("#theme-select").forEach(sel => { sel.value = name; });
 }
 
 /* ---- Load the saved theme, or fall back to the default ---------------------- */
 function loadSavedTheme() {
-    const user = amsThemeUserKey();
-    if (user) {
-        const map = amsReadThemeMap();
-        if (map[user]) return amsNormalizeThemeName(map[user]);
+    const session = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (session && session.token) {
+        if (session.theme) return amsNormalizeThemeName(session.theme);
+        /* One-time read of the legacy per-user map before migration runs. */
+        const user = amsThemeUserKey();
+        if (user) {
+            const map = amsReadThemeMap();
+            if (map[user]) return amsNormalizeThemeName(map[user]);
+        }
         return DEFAULT_THEME;
     }
     let saved = null;
@@ -124,7 +156,7 @@ function buildThemeMenu(selectId) {
 
 /* ---- Initialise theme when the page loads ---------------------------------- */
 function initTheme() {
-    applyTheme(loadSavedTheme());
+    amsApplyThemeToDom(loadSavedTheme());
 }
 
 /*------------------------------------------------------------------------------

@@ -1195,6 +1195,42 @@ IF OBJECT_ID(N'dbo.ams_activity_log', N'U') IS NOT NULL
     CREATE INDEX IX_ams_activity_log_time ON dbo.ams_activity_log(log_time);
 GO
 
+/* Persistent bell notifications (SQL Server source of truth). */
+IF OBJECT_ID(N'dbo.ams_notifications', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_notifications (
+        row_id         BIGINT IDENTITY(1,1) NOT NULL,
+        record_key     NVARCHAR(200) NOT NULL,
+        notif_time     NVARCHAR(40)  NULL,
+        notif_type     NVARCHAR(50)  NULL,
+        message        NVARCHAR(1000) NULL,
+        actor_username NVARCHAR(100) NULL,
+        actor_role     NVARCHAR(50)  NULL,
+        page           NVARCHAR(200) NULL,
+        data_json      NVARCHAR(MAX) NOT NULL,
+        updated_at     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_ams_notifications PRIMARY KEY (row_id)
+    );
+END
+GO
+IF OBJECT_ID(N'dbo.ams_notifications', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_notifications', N'notif_time') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_notifications_time' AND object_id = OBJECT_ID(N'dbo.ams_notifications'))
+    CREATE INDEX IX_ams_notifications_time ON dbo.ams_notifications(notif_time);
+GO
+
+/* Per-user UI preferences: theme + desktop sidebar pin. */
+IF OBJECT_ID(N'dbo.ams_user_preferences', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_user_preferences (
+        username        NVARCHAR(100)  NOT NULL PRIMARY KEY,
+        theme           NVARCHAR(50)   NULL,
+        sidebar_pinned  BIT            NOT NULL DEFAULT 0,
+        updated_at      DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END
+GO
+
 /* Profile columns for dbo.ams_users. Databases created by an older script
    version lack display_name / contact_no / address / dob / gender, which makes
    the My Profile page (GET+PUT /api/auth/me) throw "API error 500". Each ALTER

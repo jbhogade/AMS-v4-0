@@ -57,6 +57,9 @@
         if (!profile) profile = { username: "", role: "", displayName: "" };
         renderSummary(profile);
         fillForm(profile);
+        if (profile && typeof amsApplyPreferencesToSession === "function") {
+            amsApplyPreferencesToSession({ theme: profile.theme, sidebarPinned: profile.sidebarPinned });
+        }
         profileLoaded = true;
     }
 

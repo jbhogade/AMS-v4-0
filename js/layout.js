@@ -214,9 +214,10 @@ function renderTopbar(currentPage) {
 
 /* ---- Desktop sidebar: icon-only rail, overlay peek, persist-show pin --------
    Collapsed = 64px icons so lists get width. Hover/focus peeks labels over
-   the page without shifting .app-main. Pin Show (localStorage ams-sidebar-show)
-   keeps names visible. Pin is stored per signed-in username
-   (ams-sidebar-show-by-user). Mobile drawer (#sidebar-toggle) is unchanged. */
+   the page without shifting .app-main. Pin Show keeps names visible and is
+   stored in SQL Server per signed-in username via /api/auth/preferences
+   (session.sidebarPinned mirrors it). Legacy localStorage keys are one-time
+   migration input only. Mobile drawer (#sidebar-toggle) is unchanged. */
 const AMS_SIDEBAR_SHOW_KEY = "ams-sidebar-show";
 const AMS_SIDEBAR_SHOW_BY_USER_KEY = "ams-sidebar-show-by-user";
 
@@ -231,14 +232,18 @@ function amsReadSidebarMap() {
 }
 
 function amsWriteSidebarMap(map) {
-    try { localStorage.setItem(AMS_SIDEBAR_SHOW_BY_USER_KEY, JSON.stringify(map)); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(AMS_SIDEBAR_SHOW_BY_USER_KEY, JSON.stringify(map)); } catch (e) { /* legacy migration only */ }
 }
 
 function amsSidebarIsPinnedShow() {
-    const user = amsSidebarUserKey();
-    if (user) {
-        const map = amsReadSidebarMap();
-        if (Object.prototype.hasOwnProperty.call(map, user)) return map[user] === "1" || map[user] === true;
+    const sess = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (sess && sess.token) {
+        if (typeof sess.sidebarPinned === "boolean") return sess.sidebarPinned;
+        const user = amsSidebarUserKey();
+        if (user) {
+            const map = amsReadSidebarMap();
+            if (Object.prototype.hasOwnProperty.call(map, user)) return map[user] === "1" || map[user] === true;
+        }
         return false;
     }
     try { return localStorage.getItem(AMS_SIDEBAR_SHOW_KEY) === "1"; }
@@ -246,15 +251,15 @@ function amsSidebarIsPinnedShow() {
 }
 
 function amsSidebarSetPinnedShow(on) {
+    const pinned = !!on;
+    const sess = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (sess && sess.token) {
+        if (typeof amsSaveUserPreferences === "function") amsSaveUserPreferences({ sidebarPinned: pinned });
+        return;
+    }
     try {
-        if (on) localStorage.setItem(AMS_SIDEBAR_SHOW_KEY, "1");
+        if (pinned) localStorage.setItem(AMS_SIDEBAR_SHOW_KEY, "1");
         else localStorage.removeItem(AMS_SIDEBAR_SHOW_KEY);
-        const user = amsSidebarUserKey();
-        if (user) {
-            const map = amsReadSidebarMap();
-            map[user] = on ? "1" : "0";
-            amsWriteSidebarMap(map);
-        }
     } catch (e) { /* storage unavailable */ }
 }
 
@@ -362,6 +367,7 @@ function initLayout(currentPage) {
     if (!amsRequireSession()) return;
     initTheme();
     if (typeof amsApplyPortalPrefs === "function") amsApplyPortalPrefs();
+    if (typeof amsLoadUserPreferences === "function") amsLoadUserPreferences();
 
     /* Ensure the sidebar overlay div exists once */
     if (!document.getElementById("sidebar-overlay")) {

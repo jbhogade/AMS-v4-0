@@ -7,6 +7,7 @@ urlpatterns = [
     path("api/auth/logout", views.logout, name="logout"),
     path("api/auth/refresh", views.refresh, name="refresh"),
     path("api/auth/me", views.me, name="me"),
+    path("api/auth/preferences", views.preferences, name="preferences"),
     path("api/auth/users", views.users, name="users"),
     path("api/auth/users/<str:username>", views.user_detail, name="user_detail"),
     path("api/collections", views.collections_all, name="collections_all"),

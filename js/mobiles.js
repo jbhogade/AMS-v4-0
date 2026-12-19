@@ -520,7 +520,7 @@ function amsWireAccessoryAndDeptQuickAdds() {
     /* Replace modal - accessories are recorded against the replacement mobile. */
     amsWireAccessoryQuickAdd("replAccessories", () => {
         const sel = document.getElementById("replSourceAsset");
-        const newAsset = sel && sel.value ? AST_STATE.assets.find(x => x.id === sel.value) : null;
+    const newAsset = sel && sel.value && sel.value !== AMS_REPLACE_NO_OLD_RECORD ? AST_STATE.assets.find(x => x.id === sel.value) : null;
         if (newAsset && newAsset.type) return newAsset.type;
         const old = AST_STATE.assets.find(x => x.id === AST_STATE.editingId);
         return old ? old.type : "";
@@ -800,6 +800,7 @@ function amsOpenViewModal(key) {
         ${a.replacesPurchaseDate ? `<div class="detail-row"><span class="detail-label">Old Mobile Purchase Date</span><span class="detail-value">${amsFormatDate(a.replacesPurchaseDate)}</span></div>` : ""}
         <div class="detail-row"><span class="detail-label">Accessories Issued</span><span class="detail-value">${(a.accessories && a.accessories.length) ? amsEsc(a.accessories.join(", ")) : "-"}</span></div>
         ${a.replacesAssetId ? `<div class="detail-row"><span class="detail-label">Replaces (Old Mobile)</span><span class="detail-value mono-cell">${amsEsc(a.replacesAssetId)}</span></div>` : ""}
+        ${a.noOldRecord ? `<div class="detail-row"><span class="detail-label">Replacement</span><span class="detail-value">Replaced with Old Asset (NO OLD RECORD)</span></div>` : ""}
         ${a.replacedByAssetId ? `<div class="detail-row"><span class="detail-label">Replaced By (New Mobile)</span><span class="detail-value mono-cell">${amsEsc(a.replacedByAssetId)}</span></div>` : ""}
         ${amsSparePartsUsedHtml(a)}
     `;
@@ -1149,7 +1150,7 @@ function amsOpenReplaceModal(key) {
     document.getElementById("replaceOldAssetLabel").textContent = `${amsComputeFullId(old)} (${old.type} - ${old.make} ${old.model || ""})`;
 
     amsFillTypeSelect(document.getElementById("replType"), amsPageKind(), "", old.type);
-    document.getElementById("replTypeHint").textContent = "Only In-Store (unassigned) mobiles of this type are listed below. Change the type to browse other In-Store mobiles.";
+    document.getElementById("replTypeHint").textContent = "Only In-Store (unassigned) mobiles of this type are listed below, plus \"Replaced with Old Asset (NO OLD RECORD)\" when the old mobile has no record in the system. Change the type to browse other In-Store mobiles.";
 
     amsPopulateReplaceSource();
 
@@ -1175,16 +1176,23 @@ function amsPopulateReplaceSource() {
         a.status === "In Store" &&
         a.type === type
     ).sort((x, y) => String(amsComputeFullId(x)).localeCompare(String(amsComputeFullId(y))));
-    sel.innerHTML = candidates.length
-        ? candidates.map(a => {
-            const detail = [a.make, a.model].filter(Boolean).join(" ");
-            const serial = a.serialNumber ? ` - ${a.serialNumber}` : "";
-            return `<option value="${amsEsc(a.id)}">${amsEsc(amsComputeFullId(a))} - ${amsEsc(detail)}${amsEsc(serial)}</option>`;
-        }).join("")
-        : `<option value="">(No In-Store mobiles of this type - change type or add a new mobile)</option>`;
-    if (candidates.some(a => a.id === prev)) sel.value = prev;
+    const options = candidates.map(a => {
+        const detail = [a.make, a.model].filter(Boolean).join(" ");
+        const serial = a.serialNumber ? ` - ${a.serialNumber}` : "";
+        return `<option value="${amsEsc(a.id)}">${amsEsc(amsComputeFullId(a))} - ${amsEsc(detail)}${amsEsc(serial)}</option>`;
+    });
+    if (!candidates.length) {
+        options.push(`<option value="">(No In-Store mobiles of this type - change type or add a new mobile)</option>`);
+    }
+    options.push(`<option value="${AMS_REPLACE_NO_OLD_RECORD}">Replaced with Old Asset (NO OLD RECORD) - no old mobile record in the system</option>`);
+    sel.innerHTML = options.join("");
+    if (candidates.some(a => a.id === prev) || prev === AMS_REPLACE_NO_OLD_RECORD) sel.value = prev;
     amsUpdateReplaceSelected();
 }
+
+/* Sentinel option value for replacing an old mobile that has no record in the
+   system. The selected new mobile keeps its own assignment; no old row is created. */
+const AMS_REPLACE_NO_OLD_RECORD = "__NO_OLD_ASSET_RECORD__";
 
 /* Refreshes the read-only summary box showing the currently selected
    replacement asset's details. */
@@ -1192,6 +1200,11 @@ function amsUpdateReplaceSelected() {
     const info = document.getElementById("replSelectedInfo");
     if (!info) return;
     const id = document.getElementById("replSourceAsset").value;
+    if (id === AMS_REPLACE_NO_OLD_RECORD) {
+        info.innerHTML = `<div class="selected-asset-box"><span class="form-hint">No old mobile record in the system - the replacement mobile will be recorded as a new mobile without creating or linking an old record.</span></div>`;
+        amsRenderReplaceAccessories();
+        return;
+    }
     const a = id ? AST_STATE.assets.find(x => x.id === id) : null;
     if (!a) {
         info.innerHTML = `<div class="selected-asset-box"><span class="form-hint">No replacement mobile selected yet.</span></div>`;
@@ -1256,6 +1269,10 @@ function amsSubmitReplaceForm(e) {
         alert("Select an In-Store mobile to use as the replacement - or click + (Add Mobile) to create one first.");
         return;
     }
+    if (srcId === AMS_REPLACE_NO_OLD_RECORD) {
+        amsSubmitReplaceNoOldRecord(old);
+        return;
+    }
     const newAsset = AST_STATE.assets.find(x => x.id === srcId);
     if (!newAsset || newAsset.assignedTo || newAsset.status !== "In Store") {
         alert("That mobile is no longer In-Store. Pick another In-Store mobile (or add one).");
@@ -1313,6 +1330,42 @@ function amsSubmitReplaceForm(e) {
         assetIdFull: old.id, statusLabel: "Replaced",
     });
     amsNotify(`Mobile replaced: ${amsBaseDisplayId(old)} \u2192 ${amsComputeFullId(newAsset)}`, "warning");
+
+    amsCloseModal("modalReplace");
+    amsDbSaveAsync("mobiles");
+    renderAssetTable();
+}
+
+/* Replace when the old mobile has NO record in the system. The current mobile
+   is the replacement record: its assignment/status is kept, and only its own
+   history gets the Replaced (NO OLD RECORD) event. */
+function amsSubmitReplaceNoOldRecord(asset) {
+    const today = new Date().toISOString().slice(0, 10);
+    const issueDate = document.getElementById("replIssueDate").value || today;
+    const replacesReason = document.getElementById("replReason").value;
+    const replacesNote = document.getElementById("replNote").value.trim();
+    const replDetail = `Reason: ${replacesReason}${replacesNote ? ` - ${replacesNote}` : ""}`;
+    const replAccessories = amsGetCheckedAccessories("replAccessories");
+    if (document.getElementById("replAccessories")) asset.accessories = replAccessories.slice();
+
+    asset.replacesAssetId = "";
+    asset.replacesReason = replacesReason;
+    asset.replacesNote = replacesNote;
+    asset.replacesPurchaseDate = "";
+    asset.noOldRecord = true;
+    amsAppendLifecycleNote(asset, amsReplacementRemark({ id: "" }, issueDate, replacesReason, replacesNote), "replace");
+    asset.id = amsComputeFullId(asset);
+
+    const holderEmp = asset.assignedTo ? amsGetEmployeeByAmsId(asset.assignedTo) : null;
+    amsPushItemHistory(asset, "mobile", {
+        date: issueDate,
+        action: "Replaced old asset (NO OLD RECORD) - replacement recorded",
+        note: replDetail,
+        empId: asset.assignedTo || "", empName: holderEmp ? holderEmp.name : (asset.assignedSubText || ""), empDept: asset.dept || "",
+        assetIdFull: asset.id, statusLabel: asset.status,
+        accessories: (asset.accessories && asset.accessories.length) ? asset.accessories.join(", ") : "",
+    });
+    amsNotify(`Replacement recorded for ${amsBaseDisplayId(asset)} (no old mobile record)`, "success");
 
     amsCloseModal("modalReplace");
     amsDbSaveAsync("mobiles");
@@ -1630,7 +1683,7 @@ function amsHistoryEventType(action) {
     if (action === "Returned") return { label: "Return", cls: "badge-grey" };
     if (action === "Added to Inventory" || action.indexOf("Added to Inventory (Import") === 0) return { label: "New Entry", cls: "badge-green" };
     if (action.indexOf("Swapped with") === 0) return { label: "Swap", cls: "badge-blue" };
-    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
+    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replaced old asset") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
     if (action === "Retired / Scrapped") return { label: "Retire", cls: "badge-red" };
     if (action === "Not Working") return { label: "Fault", cls: "badge-red" };
     return { label: "Other", cls: "badge-grey" };

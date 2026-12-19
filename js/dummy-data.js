@@ -63,6 +63,8 @@ function amsClearSession() {
         }
     } catch (e) { /* storage unavailable */ }
     try { localStorage.removeItem(AMS_SESSION_KEY); } catch (e) { /* storage unavailable */ }
+    AMS_PREFS_FETCH = null;
+    AMS_PREFS_FETCH_USER = "";
 }
 
 /* Merge a partial update (e.g. new profile fields) into the stored session. */
@@ -71,6 +73,134 @@ function amsUpdateSession(partial) {
     Object.assign(sess, partial);
     amsSetSession(sess);
     return sess;
+}
+
+/* Legacy localStorage keys (one-time migration input only). Runtime theme and
+   sidebar-pin state now lives in SQL Server via /api/auth/preferences. */
+const AMS_THEME_STORAGE_KEY = "ams-theme";
+const AMS_THEME_BY_USER_KEY = "ams-theme-by-user";
+const AMS_SIDEBAR_SHOW_KEY = "ams-sidebar-show";
+const AMS_SIDEBAR_SHOW_BY_USER_KEY = "ams-sidebar-show-by-user";
+
+/* Persist UI preferences (theme + desktop sidebar pin) for the signed-in user.
+   SQL Server (GET/PUT /api/auth/preferences) is the source of truth. */
+function amsSaveUserPreferences(patch) {
+    const sess = amsGetSession();
+    if (!sess || !sess.token) return Promise.resolve(false);
+    const payload = {};
+    if (patch && typeof patch.theme === "string") payload.theme = patch.theme;
+    if (patch && typeof patch.sidebarPinned === "boolean") payload.sidebarPinned = patch.sidebarPinned;
+    if (!Object.keys(payload).length) return Promise.resolve(false);
+    /* Optimistic session update so the choice survives an immediate navigation. */
+    amsUpdateSession(payload);
+    return amsApiPut("/api/auth/preferences", payload).then(prefs => {
+        if (prefs && typeof prefs === "object") amsUpdateSession(prefs);
+        return true;
+    }).catch(() => false);
+}
+
+/* Apply preferences returned by login / /api/auth/me / preferences endpoints. */
+function amsApplyPreferencesToSession(prefs) {
+    if (!prefs || typeof prefs !== "object") return;
+    const sess = amsGetSession();
+    if (!sess || !sess.token) return;
+    const patch = {};
+    if (typeof prefs.theme === "string") patch.theme = prefs.theme;
+    if (typeof prefs.sidebarPinned === "boolean") patch.sidebarPinned = prefs.sidebarPinned;
+    if (Object.keys(patch).length) amsUpdateSession(patch);
+    if (typeof amsPreviewApplyUserPreferences === "function") amsPreviewApplyUserPreferences();
+}
+
+/* Fetch the signed-in user's SQL preferences once per page load, then apply
+   theme + sidebar pin. Called from initLayout() and again after SQL load; the
+   promise is memoised so only one GET happens per page. */
+let AMS_PREFS_FETCH = null;
+let AMS_PREFS_FETCH_USER = "";
+function amsLoadUserPreferences() {
+    const sess = amsGetSession();
+    if (!sess || !sess.token) return Promise.resolve(false);
+    const user = String(sess.username || "").trim().toLowerCase();
+    if (AMS_PREFS_FETCH && AMS_PREFS_FETCH_USER === user) return AMS_PREFS_FETCH;
+    AMS_PREFS_FETCH_USER = user;
+    AMS_PREFS_FETCH = amsApiGet("/api/auth/preferences").then(function (prefs) {
+        if (!prefs || typeof prefs !== "object") return false;
+        const current = amsGetSession();
+        if (!current || !current.token || current.username !== sess.username) return false;
+        amsApplyPreferencesToSession(prefs);
+        return amsMigrateLegacyPreferences(sess, prefs);
+    }).catch(function () { return false; }).then(function (changed) {
+        if (typeof amsPreviewApplyUserPreferences === "function") amsPreviewApplyUserPreferences();
+        return changed;
+    });
+    return AMS_PREFS_FETCH;
+}
+
+function amsLegacyThemeFor(sess) {
+    try {
+        let map = {};
+        try { map = JSON.parse(localStorage.getItem(AMS_THEME_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
+        const user = String(sess.username || "").trim().toLowerCase();
+        const raw = (map && typeof map === "object" && Object.prototype.hasOwnProperty.call(map, user))
+            ? map[user] : "";
+        return raw && typeof amsNormalizeTheme === "function" ? amsNormalizeTheme(raw) : "";
+    } catch (e) { return ""; }
+}
+
+function amsLegacySidebarPinnedFor(sess) {
+    try {
+        let map = {};
+        try { map = JSON.parse(localStorage.getItem(AMS_SIDEBAR_SHOW_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
+        const user = String(sess.username || "").trim().toLowerCase();
+        if (!map || typeof map !== "object" || !Object.prototype.hasOwnProperty.call(map, user)) return null;
+        const val = map[user];
+        if (val === "1" || val === true) return true;
+        if (val === "0" || val === false) return false;
+        return null;
+    } catch (e) { return null; }
+}
+
+function amsClearLegacyPreferenceKeys() {
+    try {
+        localStorage.removeItem(AMS_THEME_STORAGE_KEY);
+        localStorage.removeItem(AMS_THEME_BY_USER_KEY);
+        localStorage.removeItem(AMS_SIDEBAR_SHOW_KEY);
+        localStorage.removeItem(AMS_SIDEBAR_SHOW_BY_USER_KEY);
+    } catch (e) { /* storage unavailable */ }
+}
+
+/* One-time seed of preferences from the legacy per-user localStorage keys.
+   The SQL row is the source of truth; legacy keys are removed after success. */
+function amsMigrateLegacyPreferences(sess, serverPrefs) {
+    if (!sess || !sess.token || !sess.username) return Promise.resolve(false);
+    let legacyTheme = null;
+    let legacyPinned = null;
+    if (!serverPrefs || typeof serverPrefs !== "object") return Promise.resolve(false);
+    const serverTheme = (typeof serverPrefs.theme === "string") ? serverPrefs.theme : "obsidian";
+    const serverPinned = (typeof serverPrefs.sidebarPinned === "boolean") ? serverPrefs.sidebarPinned : false;
+    try {
+        /* Only seed a legacy value when the SQL row still holds the default;
+           an existing non-default server preference is authoritative. */
+        const rawTheme = amsLegacyThemeFor(sess);
+        if (rawTheme && rawTheme !== "obsidian" && serverTheme === "obsidian") {
+            legacyTheme = rawTheme;
+        }
+        const pinned = amsLegacySidebarPinnedFor(sess);
+        if (pinned === true && serverPinned === false) {
+            legacyPinned = pinned;
+        }
+    } catch (e) { /* storage unavailable */ }
+    if (legacyTheme === null && legacyPinned === null) {
+        amsClearLegacyPreferenceKeys();
+        return Promise.resolve(false);
+    }
+    const payload = {};
+    if (legacyTheme) payload.theme = legacyTheme;
+    if (legacyPinned !== null) payload.sidebarPinned = legacyPinned;
+    return amsApiPut("/api/auth/preferences", payload).then(function (saved) {
+        amsApplyPreferencesToSession(saved);
+        amsClearLegacyPreferenceKeys();
+        return true;
+    }).catch(function () { return false; });
 }
 
 /* Log the current user out and return to the login page. The server call is
@@ -277,6 +407,7 @@ const AMS_COLLECTIONS = {
     exitRecords:     () => AMS_DUMMY_EXIT_RECORDS,
     assignmentEvents: () => AMS_DUMMY_ASSIGNMENT_EVENTS,
     activityLog:     () => AMS_DUMMY_ACTIVITY_LOG,
+    notifications:   () => AMS_DUMMY_NOTIFICATIONS,
 };
 
 /* ---- document (object) collections: stored as a single JSON object ---------- */
@@ -450,8 +581,11 @@ async function amsDbLoadAllAttempt() {
     const loginUsers = await loginUsersPromise;
     if (loginUsers) amsMergeLoginUsers(loginUsers);
     amsInvalidateLookupCaches();
-    if (typeof amsMigrateRoleAccessDocument === "function") amsMigrateRoleAccessDocument();
-    if (typeof amsMigrateActivityLogFromLocal === "function") amsMigrateActivityLogFromLocal();
+    if (typeof amsMigrateRoleAccessDocument === "function") await amsMigrateRoleAccessDocument();
+    if (typeof amsMigrateActivityLogFromLocal === "function") await amsMigrateActivityLogFromLocal();
+    if (typeof amsMigrateNotificationsFromLocal === "function") await amsMigrateNotificationsFromLocal();
+    if (typeof amsPreviewApplyUserPreferences === "function") amsPreviewApplyUserPreferences();
+    if (typeof amsLoadUserPreferences === "function") await amsLoadUserPreferences();
     if (typeof amsBackfillAssignmentEvents === "function" && amsBackfillAssignmentEvents()) {
         amsDbSaveAsync("assignmentEvents");
     }
@@ -1286,13 +1420,34 @@ function amsHistoryEmpDisplayId(h) {
 
 const AMS_NOTIF_STORAGE_KEY = "ams_notifications";
 const AMS_NOTIF_MAX = 50;
+const AMS_DUMMY_NOTIFICATIONS = [];
 
 function amsGetNotifications() {
-    try { return JSON.parse(localStorage.getItem(AMS_NOTIF_STORAGE_KEY)) || []; }
-    catch (e) { return []; }
+    return AMS_DUMMY_NOTIFICATIONS;
 }
 function amsSaveNotifications(list) {
-    try { localStorage.setItem(AMS_NOTIF_STORAGE_KEY, JSON.stringify(list.slice(0, AMS_NOTIF_MAX))); } catch (e) { /* storage full */ }
+    AMS_DUMMY_NOTIFICATIONS.length = 0;
+    if (Array.isArray(list) && list.length) {
+        AMS_DUMMY_NOTIFICATIONS.push.apply(
+            AMS_DUMMY_NOTIFICATIONS,
+            list.slice(0, AMS_NOTIF_MAX).map(n => Object.assign({}, n))
+        );
+    }
+    amsDbSaveAsync("notifications");
+    amsRenderBell();
+}
+
+async function amsMigrateNotificationsFromLocal() {
+    if (AMS_DUMMY_NOTIFICATIONS.length) return false;
+    let local = [];
+    try { local = JSON.parse(localStorage.getItem(AMS_NOTIF_STORAGE_KEY) || "[]") || []; }
+    catch (e) { local = []; }
+    if (!Array.isArray(local) || !local.length) return false;
+    AMS_DUMMY_NOTIFICATIONS.push.apply(AMS_DUMMY_NOTIFICATIONS, local.slice(0, AMS_NOTIF_MAX));
+    try { await amsDbSave("notifications"); } catch (e) { return false; }
+    try { localStorage.removeItem(AMS_NOTIF_STORAGE_KEY); } catch (e) { /* ignore */ }
+    amsRenderBell();
+    return true;
 }
 
 /* Separate from the bell on purpose - the bell's "Clear All" must never erase
@@ -1388,7 +1543,7 @@ function amsPushItemHistory(item, kind, hist) {
     amsRecordAssignmentEvent(item, kind, hist);
 }
 
-function amsMigrateActivityLogFromLocal() {
+async function amsMigrateActivityLogFromLocal() {
     if (AMS_DUMMY_ACTIVITY_LOG.length) {
         try { localStorage.setItem(AMS_LOG_STORAGE_KEY, JSON.stringify(AMS_DUMMY_ACTIVITY_LOG.slice(0, AMS_LOG_MAX))); } catch (e) { /* storage full */ }
         return false;
@@ -1397,7 +1552,7 @@ function amsMigrateActivityLogFromLocal() {
     try { local = JSON.parse(localStorage.getItem(AMS_LOG_STORAGE_KEY) || "[]") || []; } catch (e) { local = []; }
     if (!Array.isArray(local) || !local.length) return false;
     AMS_DUMMY_ACTIVITY_LOG.push.apply(AMS_DUMMY_ACTIVITY_LOG, local.slice(0, AMS_LOG_MAX));
-    amsDbSaveAsync("activityLog");
+    try { await amsDbSave("activityLog"); } catch (e) { return false; }
     return true;
 }
 
@@ -1457,9 +1612,9 @@ function amsNotify(message, type) {
         actorUsername: actor.actorUsername,
         page: document.title.replace(/^.* - /, "") || location.pathname,
     };
-    const list = amsGetNotifications();
-    list.unshift(entry);
-    amsSaveNotifications(list);
+    AMS_DUMMY_NOTIFICATIONS.unshift(entry);
+    if (AMS_DUMMY_NOTIFICATIONS.length > AMS_NOTIF_MAX) AMS_DUMMY_NOTIFICATIONS.length = AMS_NOTIF_MAX;
+    amsDbSaveAsync("notifications");
     AMS_DUMMY_ACTIVITY_LOG.unshift(entry);
     if (AMS_DUMMY_ACTIVITY_LOG.length > AMS_LOG_MAX) AMS_DUMMY_ACTIVITY_LOG.length = AMS_LOG_MAX;
     try { localStorage.setItem(AMS_LOG_STORAGE_KEY, JSON.stringify(AMS_DUMMY_ACTIVITY_LOG)); } catch (e) { /* storage full */ }
@@ -1503,7 +1658,11 @@ function amsInitBell() {
     });
     const clearBtn = document.getElementById("notifClearAll");
     if (clearBtn) clearBtn.addEventListener("click", () => { amsSaveNotifications([]); amsRenderBell(); });
-    window.addEventListener("storage", (e) => { if (e.key === AMS_NOTIF_STORAGE_KEY) amsRenderBell(); });
+    window.addEventListener("storage", (e) => {
+        if (e.key === "ams_session" && typeof amsPreviewApplyUserPreferences === "function") {
+            amsPreviewApplyUserPreferences();
+        }
+    });
 }
 
 /* =============================================================================

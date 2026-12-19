@@ -29,7 +29,7 @@ class RegistryTests(unittest.TestCase):
             "reportPrefs", "users", "exitRecords", "consumableLog", "sparePartLog",
             "simCards", "simOperators", "simPlans", "consumableCategories",
             "consumableUnits", "sparePartCategories", "vendorCategories", "printTerms",
-            "assignmentEvents", "activityLog", "portalPrefs",
+            "assignmentEvents", "activityLog", "notifications", "portalPrefs",
         }
         self.assertEqual(ALLOWED_KEYS, expected)
         self.assertEqual(len(TABLE_DEFS), len(expected))
@@ -43,7 +43,7 @@ class RegistryTests(unittest.TestCase):
             self.assertIsNotNone(d.fixed_key)
 
     def test_log_collections_have_no_key_field(self):
-        for key in ("consumableLog", "sparePartLog", "assignmentEvents", "activityLog"):
+        for key in ("consumableLog", "sparePartLog", "assignmentEvents", "activityLog", "notifications"):
             self.assertIsNone(KEY_INDEX[key].key_field)
 
     def test_assignment_columns_promoted(self):

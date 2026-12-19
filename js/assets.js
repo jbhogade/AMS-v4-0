@@ -708,6 +708,7 @@ function amsOpenViewModal(key) {
         ${a.replacesPurchaseDate ? `<div class="detail-row"><span class="detail-label">Old Asset Purchase Date</span><span class="detail-value">${amsFormatDate(a.replacesPurchaseDate)}</span></div>` : ""}
         <div class="detail-row"><span class="detail-label">Accessories Issued</span><span class="detail-value">${(a.accessories && a.accessories.length) ? amsEsc(a.accessories.join(", ")) : "-"}</span></div>
         ${a.replacesAssetId ? `<div class="detail-row"><span class="detail-label">Replaces (Old Asset)</span><span class="detail-value mono-cell">${amsEsc(a.replacesAssetId)}</span></div>` : ""}
+        ${a.noOldRecord ? `<div class="detail-row"><span class="detail-label">Replacement</span><span class="detail-value">Replaced with Old Asset (NO OLD RECORD)</span></div>` : ""}
         ${a.replacedByAssetId ? `<div class="detail-row"><span class="detail-label">Replaced By (New Asset)</span><span class="detail-value mono-cell">${amsEsc(a.replacedByAssetId)}</span></div>` : ""}
         ${amsSparePartsUsedHtml(a)}
     `;
@@ -1025,7 +1026,7 @@ function amsOpenReplaceModal(key) {
     document.getElementById("replaceOldAssetLabel").textContent = `${amsComputeFullId(old)} (${old.type} - ${old.make} ${old.model || ""})`;
 
     amsFillTypeSelect(document.getElementById("replType"), amsPageKind(), "", old.type);
-    document.getElementById("replTypeHint").textContent = "Only In-Store (unassigned) assets of this type are listed below. Change the type to browse other In-Store assets.";
+    document.getElementById("replTypeHint").textContent = "Only In-Store (unassigned) assets of this type are listed below, plus \"Replaced with Old Asset (NO OLD RECORD)\" when the old asset has no record in the system. Change the type to browse other In-Store assets.";
 
     amsPopulateReplaceSource();
 
@@ -1051,16 +1052,24 @@ function amsPopulateReplaceSource() {
         a.status === "In Store" &&
         a.type === type
     ).sort((x, y) => String(amsComputeFullId(x)).localeCompare(String(amsComputeFullId(y))));
-    sel.innerHTML = candidates.length
-        ? candidates.map(a => {
-            const detail = [a.make, a.model].filter(Boolean).join(" ");
-            const serial = a.serialNumber ? ` - ${a.serialNumber}` : "";
-            return `<option value="${amsEsc(a.id)}">${amsEsc(amsComputeFullId(a))} - ${amsEsc(detail)}${amsEsc(serial)}</option>`;
-        }).join("")
-        : `<option value="">(No In-Store assets of this type - change type or add a new asset)</option>`;
-    if (candidates.some(a => a.id === prev)) sel.value = prev;
+    const options = candidates.map(a => {
+        const detail = [a.make, a.model].filter(Boolean).join(" ");
+        const serial = a.serialNumber ? ` - ${a.serialNumber}` : "";
+        return `<option value="${amsEsc(a.id)}">${amsEsc(amsComputeFullId(a))} - ${amsEsc(detail)}${amsEsc(serial)}</option>`;
+    });
+    if (!candidates.length) {
+        options.push(`<option value="">(No In-Store assets of this type - change type or add a new asset)</option>`);
+    }
+    options.push(`<option value="${AMS_REPLACE_NO_OLD_RECORD}">Replaced with Old Asset (NO OLD RECORD) - no old asset record in the system</option>`);
+    sel.innerHTML = options.join("");
+    if (candidates.some(a => a.id === prev) || prev === AMS_REPLACE_NO_OLD_RECORD) sel.value = prev;
     amsUpdateReplaceSelected();
 }
+
+/* Sentinel option value for replacing an old asset that has no record in the
+   system (e.g. a pre-existing printer held by a team/who has left). The selected
+   new asset keeps its own stock assignment; no old asset row is created. */
+const AMS_REPLACE_NO_OLD_RECORD = "__NO_OLD_ASSET_RECORD__";
 
 /* Refreshes the read-only summary box showing the currently selected
    replacement asset's details. */
@@ -1068,6 +1077,11 @@ function amsUpdateReplaceSelected() {
     const info = document.getElementById("replSelectedInfo");
     if (!info) return;
     const id = document.getElementById("replSourceAsset").value;
+    if (id === AMS_REPLACE_NO_OLD_RECORD) {
+        info.innerHTML = `<div class="selected-asset-box"><span class="form-hint">No old asset record in the system - the replacement asset will be recorded as a new asset without creating or linking an old record.</span></div>`;
+        amsRenderReplaceAccessories();
+        return;
+    }
     const a = id ? AST_STATE.assets.find(x => x.id === id) : null;
     if (!a) {
         info.innerHTML = `<div class="selected-asset-box"><span class="form-hint">No replacement asset selected yet.</span></div>`;
@@ -1090,7 +1104,7 @@ function amsRenderReplaceAccessories() {
     const container = document.getElementById("replAccessories");
     if (!container) return;
     const sel = document.getElementById("replSourceAsset");
-    const newAsset = sel && sel.value ? AST_STATE.assets.find(x => x.id === sel.value) : null;
+    const newAsset = sel && sel.value && sel.value !== AMS_REPLACE_NO_OLD_RECORD ? AST_STATE.assets.find(x => x.id === sel.value) : null;
     const old = AST_STATE.assets.find(x => x.id === AST_STATE.editingId);
     const type = (newAsset && newAsset.type) || (old ? old.type : "") || document.getElementById("replType").value;
     const prefill = (newAsset && newAsset.accessories && newAsset.accessories.length)
@@ -1130,6 +1144,11 @@ function amsSubmitReplaceForm(e) {
     const srcId = document.getElementById("replSourceAsset").value;
     if (!srcId) {
         alert("Select an In-Store asset to use as the replacement - or click + (Add Asset) to create one first.");
+        return;
+    }
+    const noOldRecord = srcId === AMS_REPLACE_NO_OLD_RECORD;
+    if (noOldRecord) {
+        amsSubmitReplaceNoOldRecord(old);
         return;
     }
     const newAsset = AST_STATE.assets.find(x => x.id === srcId);
@@ -1193,6 +1212,43 @@ function amsSubmitReplaceForm(e) {
     renderAssetTable();
 }
 
+/* Replace when the old item has NO record in the system (e.g. a printer that
+   was with a store/team or an ex-employee before the portal existed). The
+   current asset is the replacement record: its assignment/status is kept, and
+   only its own history gets the Replaced (NO OLD RECORD) event. */
+function amsSubmitReplaceNoOldRecord(asset) {
+    const today = new Date().toISOString().slice(0, 10);
+    const issueDate = document.getElementById("replIssueDate").value || today;
+    const replacesReason = document.getElementById("replReason").value;
+    const replacesNote = document.getElementById("replNote").value.trim();
+    const replDetail = `Reason: ${replacesReason}${replacesNote ? ` - ${replacesNote}` : ""}`;
+    const replAccessories = amsGetCheckedAccessories("replAccessories");
+    if (document.getElementById("replAccessories")) asset.accessories = replAccessories.slice();
+
+    asset.replacesAssetId = "";
+    asset.replacesReason = replacesReason;
+    asset.replacesNote = replacesNote;
+    asset.replacesPurchaseDate = "";
+    asset.noOldRecord = true;
+    amsAppendLifecycleNote(asset, amsReplacementRemark({ id: "" }, issueDate, replacesReason, replacesNote), "replace");
+    asset.id = amsComputeFullId(asset);
+
+    const holderEmp = asset.assignedTo ? amsGetEmployeeByAmsId(asset.assignedTo) : null;
+    amsPushItemHistory(asset, "asset", {
+        date: issueDate,
+        action: "Replaced old asset (NO OLD RECORD) - replacement recorded",
+        note: replDetail,
+        empId: asset.assignedTo || "", empName: holderEmp ? holderEmp.name : (asset.assignedSubText || ""), empDept: asset.dept || "",
+        assetIdFull: asset.id, statusLabel: asset.status,
+        accessories: (asset.accessories && asset.accessories.length) ? asset.accessories.join(", ") : "",
+    });
+    amsNotify(`Replacement recorded for ${amsBaseDisplayId(asset)} (no old asset record)`, "success");
+
+    amsCloseModal("modalReplace");
+    amsDbSaveAsync("assets");
+    renderAssetTable();
+}
+
 /* =============================================================================
    19) ASSET ID RECORD (lifecycle history popup)
    ===========================================================================*/
@@ -1203,7 +1259,7 @@ function amsHistoryEventType(action) {
     if (action === "Assigned - New") return { label: "Assign", cls: "badge-green" };
     if (action === "Returned") return { label: "Return", cls: "badge-grey" };
     if (action === "Added to Inventory" || action.indexOf("Added to Inventory (Import") === 0) return { label: "New Entry", cls: "badge-green" };
-    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
+    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replaced old asset") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
     if (action === "Retired / Scrapped") return { label: "Retire", cls: "badge-red" };
     if (action === "Not Working") return { label: "Fault", cls: "badge-red" };
     return { label: "Other", cls: "badge-grey" };

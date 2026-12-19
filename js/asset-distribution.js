@@ -34,7 +34,7 @@ function distHistoryEventType(action) {
     if (action.indexOf("Reassigned") === 0) return { label: "Reassign", cls: "badge-amber" };
     if (action === "Assigned - New") return { label: "Assign", cls: "badge-green" };
     if (action === "Returned") return { label: "Return", cls: "badge-grey" };
-    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
+    if (action.indexOf("Replaced by") === 0 || action.indexOf("Replaced old asset") === 0 || action.indexOf("Replacement") !== -1) return { label: "Replace", cls: "badge-transfer" };
     if (action === "Retired / Scrapped") return { label: "Retire", cls: "badge-red" };
     if (action === "Not Working") return { label: "Fault", cls: "badge-red" };
     return { label: "Other", cls: "badge-grey" };

@@ -16,7 +16,14 @@ from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 
 from . import access, crypto, passwords, throttle
-from .db import ALLOWED_KEYS, CollectionSaveError, get_db, is_valid_user_role
+from .db import (
+    ALLOWED_KEYS,
+    CollectionSaveError,
+    DEFAULT_THEME,
+    VALID_THEMES,
+    get_db,
+    is_valid_user_role,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -91,13 +98,15 @@ def require_auth(view):
         ):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         request.user = user
+        request.db = db
         return view(request, *args, **kwargs)
 
     return wrapper
 
 
-def profile_dict(user):
+def profile_dict(user, preferences=None):
     name = user["display_name"] or user["linked_employee"] or user["username"]
+    prefs = preferences or {}
     return {
         "username": user["username"],
         "role": user["role"],
@@ -110,7 +119,15 @@ def profile_dict(user):
         "dob": user["dob"],
         "gender": user["gender"],
         "remarks": user["remarks"],
+        "theme": prefs.get("theme", DEFAULT_THEME),
+        "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
     }
+
+
+def _validate_theme(value):
+    if not isinstance(value, str):
+        return None
+    return value if value in VALID_THEMES else None
 
 
 def user_summary(user):
@@ -215,6 +232,10 @@ def login(request):
         token_version=user.get("token_version") or 0,
         jti=jti,
     )
+    try:
+        prefs = db.get_user_preferences(user["username"])
+    except pyodbc.Error:
+        prefs = {"theme": DEFAULT_THEME, "sidebarPinned": False}
     return JsonResponse({
         "token": token,
         "username": user["username"],
@@ -227,6 +248,8 @@ def login(request):
         "address": user["address"],
         "dob": user["dob"],
         "gender": user["gender"],
+        "theme": prefs.get("theme", DEFAULT_THEME),
+        "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
     })
 
 
@@ -286,15 +309,17 @@ def refresh(request):
 @require_auth
 def me(request):
     try:
-        db = get_db()
-        user = db.find_user(request.username)
-    except pyodbc.Error:
+        db = request.db
+        user = request.user
+    except AttributeError:
         return _db_error()
-    if user is None:
-        return JsonResponse({"error": "Unauthorized."}, status=401)
 
     if request.method == "GET":
-        return JsonResponse(profile_dict(user))
+        try:
+            prefs = db.get_user_preferences(user["username"])
+        except pyodbc.Error:
+            return _db_error()
+        return JsonResponse(profile_dict(user, prefs))
 
     if request.method != "PUT":
         return HttpResponse(status=405)
@@ -332,7 +357,11 @@ def me(request):
         gender=body.get("gender"),
     )
     updated = db.find_user(request.username) or user
-    profile = profile_dict(updated)
+    try:
+        prefs = db.get_user_preferences(updated["username"])
+    except pyodbc.Error:
+        prefs = {"theme": DEFAULT_THEME, "sidebarPinned": False}
+    profile = profile_dict(updated, prefs)
     if new_password:
         # The password change bumped token_version, invalidating every token.
         # Drop the now-dead session rows and seed a fresh one for the
@@ -356,6 +385,57 @@ def me(request):
             jti=new_jti,
         )
     return JsonResponse(profile)
+
+
+@require_auth
+def preferences(request):
+    """Per-user UI preferences (theme + desktop sidebar pin) in SQL."""
+    try:
+        db = request.db
+        user = request.user
+    except AttributeError:
+        return _db_error()
+
+    if request.method == "GET":
+        try:
+            return JsonResponse(db.get_user_preferences(user["username"]))
+        except pyodbc.Error:
+            return _db_error()
+
+    if request.method != "PUT":
+        return HttpResponse(status=405)
+
+    body, err = _body_json(request)
+    if err:
+        return err
+    body = body if isinstance(body, dict) else {}
+
+    current = db.get_user_preferences(user["username"])
+    theme = current["theme"]
+    if "theme" in body:
+        requested = body.get("theme")
+        if not isinstance(requested, str):
+            return JsonResponse(
+                {"error": "Theme must be one of the valid theme names: " + ", ".join(VALID_THEMES) + "."},
+                status=400,
+            )
+        validated = _validate_theme(requested.strip())
+        if not validated:
+            return JsonResponse(
+                {"error": "Unknown theme. Valid themes: " + ", ".join(VALID_THEMES) + "."},
+                status=400,
+            )
+        theme = validated
+
+    pinned = current["sidebarPinned"]
+    if "sidebarPinned" in body and body.get("sidebarPinned") is not None:
+        pinned = bool(body.get("sidebarPinned"))
+
+    try:
+        saved = db.save_user_preferences(user["username"], theme, pinned)
+        return JsonResponse(saved)
+    except pyodbc.Error:
+        return _db_error()
 
 
 @require_auth
