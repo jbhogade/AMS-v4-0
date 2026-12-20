@@ -77,10 +77,10 @@ function amsUpdateSession(partial) {
 
 /* Legacy localStorage keys (one-time migration input only). Runtime theme and
    sidebar-pin state now lives in SQL Server via /api/auth/preferences. */
-const AMS_THEME_STORAGE_KEY = "ams-theme";
-const AMS_THEME_BY_USER_KEY = "ams-theme-by-user";
-const AMS_SIDEBAR_SHOW_KEY = "ams-sidebar-show";
-const AMS_SIDEBAR_SHOW_BY_USER_KEY = "ams-sidebar-show-by-user";
+const AMS_LEGACY_THEME_STORAGE_KEY = "ams-theme";
+const AMS_LEGACY_THEME_BY_USER_KEY = "ams-theme-by-user";
+const AMS_LEGACY_SIDEBAR_SHOW_KEY = "ams-sidebar-show";
+const AMS_LEGACY_SIDEBAR_SHOW_BY_USER_KEY = "ams-sidebar-show-by-user";
 
 /* Persist UI preferences (theme + desktop sidebar pin) for the signed-in user.
    SQL Server (GET/PUT /api/auth/preferences) is the source of truth. */
@@ -138,7 +138,7 @@ function amsLoadUserPreferences() {
 function amsLegacyThemeFor(sess) {
     try {
         let map = {};
-        try { map = JSON.parse(localStorage.getItem(AMS_THEME_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
+        try { map = JSON.parse(localStorage.getItem(AMS_LEGACY_THEME_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
         const user = String(sess.username || "").trim().toLowerCase();
         const raw = (map && typeof map === "object" && Object.prototype.hasOwnProperty.call(map, user))
             ? map[user] : "";
@@ -149,7 +149,7 @@ function amsLegacyThemeFor(sess) {
 function amsLegacySidebarPinnedFor(sess) {
     try {
         let map = {};
-        try { map = JSON.parse(localStorage.getItem(AMS_SIDEBAR_SHOW_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
+        try { map = JSON.parse(localStorage.getItem(AMS_LEGACY_SIDEBAR_SHOW_BY_USER_KEY) || "{}") || {}; } catch (e) { map = {}; }
         const user = String(sess.username || "").trim().toLowerCase();
         if (!map || typeof map !== "object" || !Object.prototype.hasOwnProperty.call(map, user)) return null;
         const val = map[user];
@@ -161,10 +161,10 @@ function amsLegacySidebarPinnedFor(sess) {
 
 function amsClearLegacyPreferenceKeys() {
     try {
-        localStorage.removeItem(AMS_THEME_STORAGE_KEY);
-        localStorage.removeItem(AMS_THEME_BY_USER_KEY);
-        localStorage.removeItem(AMS_SIDEBAR_SHOW_KEY);
-        localStorage.removeItem(AMS_SIDEBAR_SHOW_BY_USER_KEY);
+        localStorage.removeItem(AMS_LEGACY_THEME_STORAGE_KEY);
+        localStorage.removeItem(AMS_LEGACY_THEME_BY_USER_KEY);
+        localStorage.removeItem(AMS_LEGACY_SIDEBAR_SHOW_KEY);
+        localStorage.removeItem(AMS_LEGACY_SIDEBAR_SHOW_BY_USER_KEY);
     } catch (e) { /* storage unavailable */ }
 }
 
