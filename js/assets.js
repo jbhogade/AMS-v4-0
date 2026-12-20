@@ -820,7 +820,34 @@ function amsOpenAssignModal(key, mode) {
     else amsSetDateInput(dateEl, new Date().toISOString().slice(0, 10));
     amsRenderAccessoriesChecklist("assignAccessories", a.type, mode === "edit" ? (a.accessories || []) : []);
 
+    const noOldCb = document.getElementById("assignNoOldRecord");
+    if (noOldCb) noOldCb.checked = !!a.noOldRecord;
+    const replReasonEl = document.getElementById("assignReplReason");
+    if (replReasonEl) replReasonEl.value = a.replacesReason || "";
+    const replNoteEl = document.getElementById("assignReplNote");
+    if (replNoteEl) replNoteEl.value = a.replacesNote || "";
+    amsSyncAssignNoOldRecordFields();
+
     amsOpenModal("modalAssign");
+}
+
+/* Shows/hides the replacement reason/note fields and syncs the reason's
+   required state to the "Replaced with Old Asset (NO OLD RECORD)" checkmark. */
+function amsSyncAssignNoOldRecordFields() {
+    const cb = document.getElementById("assignNoOldRecord");
+    const wrap = document.getElementById("assignNoOldWrap");
+    const reason = document.getElementById("assignReplReason");
+    const on = !!(cb && cb.checked);
+    if (wrap) wrap.style.display = on ? "block" : "none";
+    if (reason) {
+        if (on) reason.setAttribute("required", "required");
+        else reason.removeAttribute("required");
+    }
+}
+
+function amsWireAssignNoOldRecord() {
+    const cb = document.getElementById("assignNoOldRecord");
+    if (cb) cb.addEventListener("change", amsSyncAssignNoOldRecordFields);
 }
 
 /* Shows/hides the free-text "Other" inputs in the Assign modal when the matching
@@ -847,6 +874,18 @@ function amsConfirmAssign() {
     const assignDate = document.getElementById("assignDate").value || new Date().toISOString().slice(0, 10);
     if (!directId) { alert("Select a Direct Employee to assign this asset to."); return; }
 
+    const noOldCb = document.getElementById("assignNoOldRecord");
+    const wantsNoOld = !!(noOldCb && noOldCb.checked);
+    let replReason = "";
+    let replNote = "";
+    if (wantsNoOld) {
+        const replReasonEl = document.getElementById("assignReplReason");
+        replReason = replReasonEl ? replReasonEl.value : "";
+        if (!replReason) { alert("Select a reason for the replacement."); return; }
+        const replNoteEl = document.getElementById("assignReplNote");
+        replNote = replNoteEl ? replNoteEl.value.trim() : "";
+    }
+
     const directEmp = amsGetEmployeeByAmsId(directId);
     a.assignedTo = directId;
     a.assignedToSubordinate = subId && subId !== "__other__" ? subId : null;
@@ -868,10 +907,26 @@ function amsConfirmAssign() {
         accessories: accessories.length ? accessories.join(", ") : "",
     });
 
+    if (wantsNoOld) {
+        amsApplyNoOldRecordReplacement(a, {
+            date: assignDate,
+            reason: replReason,
+            note: replNote,
+            kind: "asset",
+            event: {
+                empId: directEmp ? directEmp.empId : "", empName: directEmp ? directEmp.name : "", empDept: directEmp ? directEmp.dept : "",
+                assetIdFull: a.id, statusLabel: "Assigned",
+                accessories: accessories.length ? accessories.join(", ") : "",
+            },
+        });
+    } else if (a.noOldRecord) {
+        amsClearNoOldRecordReplacement(a);
+    }
+
     const holderBits = [];
     if (assignedSub) holderBits.push(assignedSub === "__other__" ? subText : (amsGetEmployeeByAmsId(assignedSub) || {}).name || assignedSub);
     const holderNote = holderBits.length ? ` (${holderBits.join(" / ")})` : "";
-    amsNotify(`Asset ${a.id} ${isEdit ? "assignment updated for" : "assigned to"} ${directEmp ? directEmp.name : directId}${holderNote}`, "success");
+    amsNotify(`Asset ${a.id} ${isEdit ? "assignment updated for" : "assigned to"} ${directEmp ? directEmp.name : directId}${holderNote}${wantsNoOld ? " - replacement recorded (no old asset record)" : ""}`, "success");
 
     amsCloseModal("modalAssign");
     amsDbSaveAsync("assets");
@@ -1221,26 +1276,21 @@ function amsSubmitReplaceNoOldRecord(asset) {
     const issueDate = document.getElementById("replIssueDate").value || today;
     const replacesReason = document.getElementById("replReason").value;
     const replacesNote = document.getElementById("replNote").value.trim();
-    const replDetail = `Reason: ${replacesReason}${replacesNote ? ` - ${replacesNote}` : ""}`;
     const replAccessories = amsGetCheckedAccessories("replAccessories");
     if (document.getElementById("replAccessories")) asset.accessories = replAccessories.slice();
 
-    asset.replacesAssetId = "";
-    asset.replacesReason = replacesReason;
-    asset.replacesNote = replacesNote;
-    asset.replacesPurchaseDate = "";
-    asset.noOldRecord = true;
-    amsAppendLifecycleNote(asset, amsReplacementRemark({ id: "" }, issueDate, replacesReason, replacesNote), "replace");
     asset.id = amsComputeFullId(asset);
-
     const holderEmp = asset.assignedTo ? amsGetEmployeeByAmsId(asset.assignedTo) : null;
-    amsPushItemHistory(asset, "asset", {
+    amsApplyNoOldRecordReplacement(asset, {
         date: issueDate,
-        action: "Replaced old asset (NO OLD RECORD) - replacement recorded",
-        note: replDetail,
-        empId: asset.assignedTo || "", empName: holderEmp ? holderEmp.name : (asset.assignedSubText || ""), empDept: asset.dept || "",
-        assetIdFull: asset.id, statusLabel: asset.status,
-        accessories: (asset.accessories && asset.accessories.length) ? asset.accessories.join(", ") : "",
+        reason: replacesReason,
+        note: replacesNote,
+        kind: "asset",
+        event: {
+            empId: asset.assignedTo || "", empName: holderEmp ? holderEmp.name : (asset.assignedSubText || ""), empDept: asset.dept || "",
+            assetIdFull: asset.id, statusLabel: asset.status,
+            accessories: (asset.accessories && asset.accessories.length) ? asset.accessories.join(", ") : "",
+        },
     });
     amsNotify(`Replacement recorded for ${amsBaseDisplayId(asset)} (no old asset record)`, "success");
 
@@ -1792,6 +1842,7 @@ async function initAssets() {
     /* Assign / Asset Edit */
     document.getElementById("btnConfirmAssign").addEventListener("click", amsConfirmAssign);
     amsWireAssignOtherToggles();
+    amsWireAssignNoOldRecord();
 
     /* Transfer */
     document.getElementById("btnConfirmTransfer").addEventListener("click", amsConfirmTransfer);

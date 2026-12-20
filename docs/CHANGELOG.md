@@ -1,5 +1,22 @@
 # AMS-v4-0 change log
 
+## 2026-12-20 — Assign modal: "Replaced with Old Asset (NO OLD RECORD)" checkmark
+
+The Assign / Edit Assignment modal on Assets and Mobiles now has a
+"Replaced with Old Asset (NO OLD RECORD) - no old asset record in system"
+checkbox. Ticking it reveals a required Reason for Replacement (same 6
+options as the Replace modal) and an optional Replacement Note. Confirming
+records the normal assignment, then marks the asset/mobile as the
+replacement record (`noOldRecord = true`, `replacesReason`, `replacesNote`,
+cleared `replacesAssetId`/`replacesPurchaseDate`), appends the replacement
+lifecycle remark and the history action `Replaced old asset (NO OLD RECORD) -
+replacement recorded`. In Edit mode the checkbox and fields prefill from the
+record; unticking clears the replacement fields while keeping existing
+history. The shared helper is `amsApplyNoOldRecordReplacement` in
+`js/dummy-data.js`, also used by the Replace flow's no-old-record option.
+`js/assets.js` / `js/mobiles.js` cache-bust bumped to `?v=anr1`. Spec:
+`docs/superpowers/specs/2026-12-20-assign-no-old-record-design.md`.
+
 ## 2026-12-19 — Replace with Old Asset (NO OLD RECORD)
 
 The Replace flow on Assets and Mobiles now has a `Replaced with Old Asset

@@ -243,6 +243,8 @@ tokens so pinned cells stay readable while scrolling. Typography is DM Sans
 - [x] Auto IDs = `max + 1`; import date parse (`amsParseDMY`); For Reference = direct subordinates only
 - [x] SQL database backup (Super Root / Supreme Root) - SQL Server writes the `.bak` straight into `SQL-DB-Backup` (temporary write grant to the SQL service account, revoked after)
 
+- [x] Assign modal NO OLD RECORD checkmark (Assets + Mobiles: "Replaced with Old Asset (NO OLD RECORD) - no old asset record in system" checkbox reveals a required Reason for Replacement + optional Replacement Note; confirming records the normal assignment and marks the record as the replacement (`noOldRecord`, reason/note, lifecycle remark, `Replaced old asset (NO OLD RECORD) - replacement recorded` history); shared `amsApplyNoOldRecordReplacement` helper; Edit mode prefills and unticking clears the replacement fields while keeping history)
+
 ## Code Comments Convention
 
 Every file has clear comment blocks like:

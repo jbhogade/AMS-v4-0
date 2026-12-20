@@ -343,6 +343,33 @@
                         </div>
                         <div class="accessories-checklist" id="assignAccessories"></div>
                     </div>
+                    <div class="field field-full">
+                        <label class="form-checkbox">
+                            <input type="checkbox" id="assignNoOldRecord">
+                            Replaced with Old Asset (NO OLD RECORD) - no old asset record in system
+                        </label>
+                        <div class="form-hint">Tick when the previous mobile has no record in the system (e.g. an old phone held by a team or ex-employee). This record becomes the replacement; no old mobile row is created.</div>
+                    </div>
+                    <div class="field field-full" id="assignNoOldWrap" style="display:none;">
+                        <div class="form-grid">
+                            <div class="field">
+                                <label>Reason for Replacement <span class="req">*</span></label>
+                                <select id="assignReplReason" class="select">
+                                    <option value="">(Select a reason)</option>
+                                    <option value="Damaged / Faulty">Damaged / Faulty</option>
+                                    <option value="Lost / Stolen">Lost / Stolen</option>
+                                    <option value="Upgrade">Upgrade</option>
+                                    <option value="End of Life">End of Life</option>
+                                    <option value="Warranty Replacement">Warranty Replacement</option>
+                                    <option value="Other">Other</option>
+                                </select>
+                            </div>
+                            <div class="field">
+                                <label>Replacement Note</label>
+                                <input type="text" id="assignReplNote" class="input" placeholder="Optional - e.g. old phone held by RAW Store team">
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -642,7 +669,7 @@
     <script defer src="../js/sortable.js"></script>
     <script defer src="../js/xlsx-helpers.js"></script>
     <script defer src="../js/print-docs.js?v=gp1"></script>
-    <script defer src="../js/mobiles.js?v=fz2"></script>
+    <script defer src="../js/mobiles.js?v=anr1"></script>
     <script>
         document.addEventListener("DOMContentLoaded", function () {
             initLayout("mobiles");

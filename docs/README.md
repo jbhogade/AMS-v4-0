@@ -210,6 +210,8 @@ shared Theme picker until someone signs in.
 - [x] Actions menus under glass (card blur via `::before` so `position:fixed` stays on the viewport)
 - [x] Auto IDs = `max + 1`; import date parse (`amsParseDMY`); For Reference = direct subordinates only
 
+- [x] Assign modal NO OLD RECORD checkmark (Assets + Mobiles: "Replaced with Old Asset (NO OLD RECORD) - no old asset record in system" checkbox reveals a required Reason for Replacement + optional Replacement Note; confirming records the normal assignment and marks the record as the replacement (`noOldRecord`, reason/note, lifecycle remark, `Replaced old asset (NO OLD RECORD) - replacement recorded` history); shared `amsApplyNoOldRecordReplacement` helper; Edit mode prefills and unticking clears the replacement fields while keeping history)
+
 ## Code Comments Convention
 
 Every file has clear comment blocks like:

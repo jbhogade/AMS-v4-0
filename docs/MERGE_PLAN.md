@@ -973,3 +973,25 @@ Frontend-only change carried by both repos (assets + mobiles):
   `js/assets.js`, `js/mobiles.js`, `js/reports.js`, `js/asset-distribution.js`.
 - Hints in `pages/assets.html` / `pages/mobiles.html` mention the option.
 - Spec: `docs/superpowers/specs/2026-12-19-replace-old-asset-no-record-design.md`.
+
+---
+
+## 2026-12-20 — Assign modal: "Replaced with Old Asset (NO OLD RECORD)" checkmark
+
+Frontend-only change carried by both repos (assets + mobiles):
+
+- `js/dummy-data.js`: new `amsApplyNoOldRecordReplacement(item, opts)` helper
+  (single source of truth for the no-old-record replacement fields, lifecycle
+  remark and history event) plus `amsClearNoOldRecordReplacement(item)`.
+- `js/assets.js` / `js/mobiles.js`: `amsSubmitReplaceNoOldRecord` now calls the
+  shared helper; the Assign modal gains `assignNoOldRecord` checkbox,
+  `assignNoOldWrap` block with `assignReplReason`/`assignReplNote`,
+  `amsSyncAssignNoOldRecordFields`, `amsWireAssignNoOldRecord`, prefill in
+  `amsOpenAssignModal` and handling in `amsConfirmAssign` (tick requires a
+  reason and records assignment + replacement; untick in Edit clears the
+  replacement fields while keeping history).
+- `pages/assets.html` / `pages/mobiles.html`: checkbox + reason/note markup in
+  `modalAssign`; cache-bust bumped to `js/assets.js?v=anr1` /
+  `js/mobiles.js?v=anr1`.
+- No backend or schema changes.
+- Spec: `docs/superpowers/specs/2026-12-20-assign-no-old-record-design.md`.
