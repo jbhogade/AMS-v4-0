@@ -995,3 +995,11 @@ Frontend-only change carried by both repos (assets + mobiles):
   `js/mobiles.js?v=anr1`.
 - No backend or schema changes.
 - Spec: `docs/superpowers/specs/2026-12-20-assign-no-old-record-design.md`.
+
+---
+
+## Live data refresh (2026-12-21)
+
+- ETag-conditional refresh loop in `js/dummy-data.js` (30 s interval, focus, visibilitychange, topbar `#liveRefreshBtn`), deferred while saving/modal open/hidden, cache written only after apply, post-save convergence.
+- Repaint hooks in every page script; Reports preserves filter selections.
+- Spec: `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`.

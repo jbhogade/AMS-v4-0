@@ -535,6 +535,36 @@ function amsRenderAssetDistributionReport() {
 }
 /*-------------- End of the code ------------------------------------------------*/
 
+function amsRenderAllReports() {
+    amsApplyReportTabAccess();
+    amsRenderAssetLifecycleReport();
+    amsRenderIssueHandoverTable("issueTable", "assign", "issueSearch", "issueSite", "issueFromDate", "issueToDate", "issueDept", "issueAssetType");
+    amsRenderIssueHandoverTable("handoverTable", "exit", "handoverSearch", "handoverSite", "handoverFromDate", "handoverToDate", "handoverDept", "handoverAssetType");
+    amsRenderStockLogReport(AMS_DUMMY_CONSUMABLE_LOG, "Restocked", "crSite", "crFromDate", "crToDate", "crTable");
+    amsRenderStockLogReport(AMS_DUMMY_CONSUMABLE_LOG, "Used", "cuSite", "cuFromDate", "cuToDate", "cuTable");
+    amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Restocked", "srSite", "srFromDate", "srToDate", "srTable");
+    amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Used", "suSite", "suFromDate", "suToDate", "suTable");
+    amsRenderAssetDistributionReport();
+}
+
+/* Repopulate the shared dropdowns without losing what the user picked. */
+function amsRefreshReportsPage() {
+    const ids = ["alSite", "crSite", "cuSite", "srSite", "suSite", "issueSite", "handoverSite",
+        "issueDept", "handoverDept", "issueAssetType", "handoverAssetType"];
+    const saved = {};
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) saved[id] = el.value;
+    });
+    amsPopulateSiteFilters();
+    amsPopulateIssueHandoverExtraFilters();
+    amsRenderAllReports();
+    ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && saved[id]) el.value = saved[id];
+    });
+}
+
 /*-------------- Start Code for PAGE INIT ---------------------------------------*/
 document.addEventListener("DOMContentLoaded", () => {
     if (typeof initLayout === "function") initLayout("reports");
@@ -543,17 +573,10 @@ document.addEventListener("DOMContentLoaded", () => {
     amsWireReportButtons();
     (typeof amsDbEnsureLoaded === "function" ? amsDbEnsureLoaded() : Promise.resolve()).then(async () => {
         if (typeof amsYieldToBrowser === "function") await amsYieldToBrowser();
-        amsApplyReportTabAccess();
         amsPopulateSiteFilters();
         amsPopulateIssueHandoverExtraFilters();
-        amsRenderAssetLifecycleReport();
-        amsRenderIssueHandoverTable("issueTable", "assign", "issueSearch", "issueSite", "issueFromDate", "issueToDate", "issueDept", "issueAssetType");
-        amsRenderIssueHandoverTable("handoverTable", "exit", "handoverSearch", "handoverSite", "handoverFromDate", "handoverToDate", "handoverDept", "handoverAssetType");
-        amsRenderStockLogReport(AMS_DUMMY_CONSUMABLE_LOG, "Restocked", "crSite", "crFromDate", "crToDate", "crTable");
-        amsRenderStockLogReport(AMS_DUMMY_CONSUMABLE_LOG, "Used", "cuSite", "cuFromDate", "cuToDate", "cuTable");
-        amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Restocked", "srSite", "srFromDate", "srToDate", "srTable");
-        amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Used", "suSite", "suFromDate", "suToDate", "suTable");
-        amsRenderAssetDistributionReport();
+        amsRenderAllReports();
+        if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(amsRefreshReportsPage);
     });
 });
 /*-------------- End of the code ------------------------------------------------*/

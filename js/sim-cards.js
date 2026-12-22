@@ -1083,6 +1083,9 @@ async function initSimCards() {
     amsSortRegisterRenderer("simTable", renderSimTable);
     amsPopulateSimFormSelects();
     renderSimTable();
+    if (typeof amsOnDataRefresh === "function") {
+        amsOnDataRefresh(function () { amsPopulateSimFormSelects(); renderSimTable(); });
+    }
 
     /* Toolbar */
     document.getElementById("simSearchBox").addEventListener("input", renderSimTable);

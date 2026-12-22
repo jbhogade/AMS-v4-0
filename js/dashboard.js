@@ -260,6 +260,18 @@ async function initDashboard() {
     renderLowStock();
     renderActivityLog();
     renderRecentAssets();
+
+    /* Live data refresh: repaint the dashboard whenever newer DB rows arrive. */
+    if (typeof amsOnDataRefresh === "function") {
+        amsOnDataRefresh(function () {
+            renderKpiCards();
+            renderCategoryChart();
+            renderStatusRing();
+            renderLowStock();
+            renderActivityLog();
+            renderRecentAssets();
+        });
+    }
 }
 
 /*------------------------------------------------------------------------------

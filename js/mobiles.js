@@ -2267,6 +2267,7 @@ async function initMobiles() {
     if (typeof amsYieldToBrowser === "function") await amsYieldToBrowser();
     amsSortRegisterRenderer("assetTable", renderAssetTable);
     renderAssetTable();
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(renderAssetTable);
 
     /* Toolbar */
     document.getElementById("searchBox").addEventListener("input", renderAssetTable);

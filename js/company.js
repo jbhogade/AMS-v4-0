@@ -112,6 +112,7 @@ async function initCompany() {
     amsLoadCompanyForm();
     amsWireImageControls();
     amsWireCompanySave();
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(amsLoadCompanyForm);
 }
 
 document.addEventListener("DOMContentLoaded", initCompany);

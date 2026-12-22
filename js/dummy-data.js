@@ -420,6 +420,7 @@ const AMS_DOC_COLLECTIONS = {
 
 let AMS_DB_LOADING = null;   /* idempotent load promise */
 let AMS_DB_READY   = false;
+let AMS_DB_INITIAL_SYNCED = false; /* first network load finished */
 
 function amsCollectionsPayloadUsable(payload) {
     if (!payload || typeof payload !== "object") return false;
@@ -487,9 +488,15 @@ function amsCollectionsAuthHeaders(extra) {
     return headers;
 }
 
-/* Fetch /api/collections with a conditional request. Returns the parsed payload
-   even when the API answers 304 (from the session cache). */
-async function amsFetchAllCollections() {
+function amsCollectionsRequestError() {
+    return new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
+}
+
+/* Fetch a fresh collections payload WITHOUT touching the session cache.
+   Callers write the cache only once the payload is actually applied, so a
+   deferred/skipped render (modal or save in flight) can never turn the next
+   GET into a 304 that hides the skipped data. */
+async function amsFetchAllCollectionsFresh() {
     const cache = amsReadCollectionsCache();
     const headers = amsCollectionsAuthHeaders(cache ? { "If-None-Match": cache.etag } : {});
 
@@ -497,22 +504,28 @@ async function amsFetchAllCollections() {
     try {
         res = await fetch(AMS_API_BASE + "/api/collections", { method: "GET", headers: headers });
     } catch (e) {
-        throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
+        throw amsCollectionsRequestError();
     }
     if (res.status === 304) {
-        if (cache && amsCollectionsPayloadUsable(cache.data)) return cache.data;
+        if (cache && amsCollectionsPayloadUsable(cache.data)) {
+            return { notModified: true, etag: cache.etag || res.headers.get("ETag") || "", data: cache.data };
+        }
         try {
             res = await fetch(AMS_API_BASE + "/api/collections", {
                 method: "GET",
                 headers: amsCollectionsAuthHeaders()
             });
         } catch (e) {
-            throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
+            throw amsCollectionsRequestError();
         }
     }
     if (!res.ok) {
         /* Let the shared client handle 401 redirects and error messages. */
-        return await amsApiGet("/api/collections");
+        const data = await amsApiGet("/api/collections");
+        if (!amsCollectionsPayloadUsable(data)) {
+            throw new Error("AMS collections response was empty or invalid.");
+        }
+        return { notModified: false, etag: "", data: data };
     }
     const etag = res.headers.get("ETag") || "";
     const text = await res.text();
@@ -521,8 +534,23 @@ async function amsFetchAllCollections() {
     if (!amsCollectionsPayloadUsable(data)) {
         throw new Error("AMS collections response was empty or invalid.");
     }
-    amsWriteCollectionsCache(etag, data);
-    return data;
+    return { notModified: false, etag: etag, data: data };
+}
+
+/* Conditional GET used by the initial load: keeps the 304-vs-200 distinction
+   and caches the payload (the initial load always applies it). Live refresh
+   uses amsFetchAllCollectionsFresh() and caches only after applying. */
+async function amsFetchAllCollectionsMeta() {
+    const meta = await amsFetchAllCollectionsFresh();
+    if (!meta.notModified) amsWriteCollectionsCache(meta.etag, meta.data);
+    return meta;
+}
+
+/* Fetch /api/collections with a conditional request. Returns the parsed payload
+   even when the API answers 304 (from the session cache). */
+async function amsFetchAllCollections() {
+    const meta = await amsFetchAllCollectionsMeta();
+    return meta.data;
 }
 
 function amsDbShouldRetry(err) {
@@ -628,6 +656,7 @@ async function amsDbLoadAllFromNetwork() {
         try {
             await amsDbLoadAllAttempt();
             AMS_DB_READY = true;
+            AMS_DB_INITIAL_SYNCED = true;
             amsReconcileAndSaveSimMobileHolders();
             return;
         } catch (e) {
@@ -646,14 +675,24 @@ async function amsDbLoadAll() {
     if (AMS_DB_READY) return;
     if (AMS_DB_LOADING) return AMS_DB_LOADING;
     const cache = amsReadCollectionsCache();
+    let paintedFromCache = false;
     if (cache && amsCollectionsPayloadUsable(cache.data) && amsDbApplyCachedPayload(cache.data)) {
+        paintedFromCache = true;
         AMS_DB_READY = true;
         /* Fix the in-memory view from cache; the network load below persists. */
         amsReconcileSimMobileAssignmentHolders();
     }
-    AMS_DB_LOADING = amsDbLoadAllFromNetwork();
+    AMS_DB_LOADING = amsDbLoadAllFromNetwork().then(function () {
+        /* The first network sync has finished (successfully, or while running
+           on cached data). Start live refresh and repaint pages that already
+           rendered from the cache before the network payload landed. */
+        if (AMS_DB_READY && !AMS_DB_INITIAL_SYNCED) AMS_DB_INITIAL_SYNCED = true;
+        if (AMS_DB_READY) {
+            if (paintedFromCache) amsRefreshCurrentPage();
+            amsStartLiveRefresh();
+        }
+    });
     AMS_DB_LOADING.catch(() => { AMS_DB_LOADING = null; });
-    if (AMS_DB_READY) return;
     return AMS_DB_LOADING;
 }
 function amsSleep(ms) {
@@ -668,6 +707,235 @@ function amsYieldToBrowser() {
 }
 function amsDbEnsureLoaded() { return amsDbLoadAll(); }
 function amsDbIsReady() { return AMS_DB_READY; }
+
+/* ---- live data refresh ------------------------------------------------------
+   Every workstation shares one SQL Server database. When another system or
+   browser tab saves a collection, this tab's ETag-conditional GET of
+   /api/collections answers 304 (cheap no-op) until something changes, then 200
+   with the fresh payload. A successful refresh updates the shared arrays in
+   place (array identity is preserved) and asks the page to repaint itself via
+   the callbacks registered with amsOnDataRefresh().
+
+   The refresh is deliberately defensive about local edits:
+     - it refuses to run before the initial load / while a save is in flight
+       or saves are suspended (a wholesale PUT would otherwise clobber rows);
+     - it defers while a modal is open (the user may be mid-edit) and flushes
+       the deferred refresh once the last modal closes;
+     - it pauses while the tab is hidden;
+     - if a pending-write stash exists for the signed-in user it replays those
+       writes first and aborts the refresh if the replay still fails. --------- */
+const AMS_LIVE_REFRESH_MS = 30000;
+
+let AMS_REFRESH_CALLBACKS = [];
+let AMS_REFRESH_PROMISE = null;
+let AMS_REFRESH_RERUN = false;
+let AMS_REFRESH_DEFERRED = false;
+let AMS_REFRESH_DEFERRED_REASON = null;
+let AMS_REFRESH_LAST_SYNC = 0;
+let AMS_REFRESH_TIMER = null;
+let AMS_REFRESH_WIRED = false;
+
+function amsOnDataRefresh(fn) {
+    if (typeof fn !== "function") return;
+    if (AMS_REFRESH_CALLBACKS.indexOf(fn) === -1) AMS_REFRESH_CALLBACKS.push(fn);
+}
+
+function amsRefreshHasOpenModal() {
+    try {
+        return !!document.querySelector(".modal-overlay.open");
+    } catch (e) {
+        return false;
+    }
+}
+
+/* Paint the currently-open page from the fresh in-memory collections. Each
+   callback is isolated so one page's failure never stops the others. */
+function amsRefreshCurrentPage() {
+    const callbacks = AMS_REFRESH_CALLBACKS.slice();
+    for (let i = 0; i < callbacks.length; i++) {
+        try { callbacks[i](); } catch (e) {
+            console.warn("[amsRefresh] page redraw failed: " + (e && e.message ? e.message : e));
+        }
+    }
+    if (typeof amsRenderBell === "function") {
+        try { amsRenderBell(); } catch (e) { /* bell is optional */ }
+    }
+    if (typeof amsRefreshFreezePanes === "function") {
+        try { amsRefreshFreezePanes(); } catch (e) { /* layout only */ }
+    }
+}
+
+function amsRefreshSetSyncStamp(ok) {
+    if (!ok) return;
+    AMS_REFRESH_LAST_SYNC = Date.now();
+    const btn = document.getElementById("liveRefreshBtn");
+    if (btn) {
+        const at = new Date(AMS_REFRESH_LAST_SYNC);
+        const hh = String(at.getHours()).padStart(2, "0");
+        const mm = String(at.getMinutes()).padStart(2, "0");
+        btn.setAttribute("title", "Refresh data from the database - last synced " + hh + ":" + mm);
+    }
+}
+
+function amsRefreshSetBusy(busy) {
+    const btn = document.getElementById("liveRefreshBtn");
+    if (!btn) return;
+    btn.classList.toggle("is-busy", !!busy);
+}
+
+/* Returns the reason the refresh should be postponed right now, or "". */
+function amsRefreshDeferReason(buf) {
+    if (!AMS_DB_READY || !AMS_DB_INITIAL_SYNCED) return "not-ready";
+    if (typeof document !== "undefined" && document.hidden) return "hidden";
+    if (AMS_DB_INFLIGHT_SAVES > 0) return "saving";
+    if (AMS_DB_SAVE_SUSPEND > 0) return "saving";
+    if (amsRefreshHasOpenModal()) return "modal";
+    if (typeof amsPendingWriteKeysFor === "function") {
+        const sess = amsGetSession();
+        if (sess && sess.username && amsPendingWriteKeysFor(sess.username).length) return "pending";
+    }
+    return "";
+}
+
+function amsRefreshDefer(reason) {
+    if (reason === "not-ready" || reason === "hidden") return;
+    AMS_REFRESH_DEFERRED = true;
+    AMS_REFRESH_DEFERRED_REASON = reason || AMS_REFRESH_DEFERRED_REASON;
+}
+
+/* Flush a deferred refresh once the blocker clears (modal close / saves done). */
+function amsRefreshFlushDeferred(reason) {
+    if (!AMS_REFRESH_DEFERRED) return;
+    if (amsRefreshDeferReason({ reason: "deferred" })) return;
+    AMS_REFRESH_DEFERRED = false;
+    const why = reason || AMS_REFRESH_DEFERRED_REASON || "deferred";
+    AMS_REFRESH_DEFERRED_REASON = null;
+    amsDbRefresh({ reason: why });
+}
+
+/* Refresh collections from SQL Server. Coalesced: concurrent callers share one
+   in-flight request and a request made while it runs triggers one follow-up. */
+function amsDbRefresh(opts) {
+    opts = opts || {};
+    const reason = opts.reason || "manual";
+    if (!AMS_DB_READY || !AMS_DB_INITIAL_SYNCED) {
+        /* Initial load still running (or failed) - it will paint fresh data. */
+        return Promise.resolve(false);
+    }
+    const defer = amsRefreshDeferReason(opts);
+    if (defer) {
+        if (defer === "pending") {
+            /* Try to replay the stashed edit; abort the refresh if it fails. */
+            return Promise.resolve()
+                .then(() => amsReplayPendingWrites())
+                .then(() => {
+                    if (amsRefreshDeferReason({ reason: "deferred" })) { amsRefreshDefer("pending"); return false; }
+                    return amsDbRefresh({ reason: reason, force: opts.force });
+                })
+                .catch(() => { amsRefreshDefer("pending"); return false; });
+        }
+        amsRefreshDefer(defer);
+        return Promise.resolve(false);
+    }
+    if (AMS_REFRESH_PROMISE) {
+        AMS_REFRESH_RERUN = true;
+        return AMS_REFRESH_PROMISE;
+    }
+
+    const run = async function () {
+        amsRefreshSetBusy(true);
+        try {
+            const meta = await amsFetchAllCollectionsFresh();
+            if (meta.notModified) {
+                amsRefreshSetSyncStamp(true);
+                return false;
+            }
+            if (AMS_DB_INFLIGHT_SAVES > 0 || AMS_DB_SAVE_SUSPEND > 0) {
+                amsRefreshDefer("saving");
+                return false;
+            }
+            if (amsRefreshHasOpenModal()) {
+                amsRefreshDefer("modal");
+                return false;
+            }
+            const applied = amsDbApplyPayload(meta.data);
+            if (applied && meta.etag) amsWriteCollectionsCache(meta.etag, meta.data);
+            AMS_ACC_SEQ = Math.max(AMS_ACC_SEQ, amsNextCodeSeq(AMS_DUMMY_ACCESSORIES, "accCode", "ACC-"));
+            AMS_VENDOR_SEQ = Math.max(AMS_VENDOR_SEQ, amsNextCodeSeq(AMS_DUMMY_VENDORS, "vendorId", "VEN-"));
+            if (applied) {
+                amsRefreshSetSyncStamp(true);
+                amsRefreshCurrentPage();
+            }
+            return !!applied;
+        } catch (e) {
+            console.warn("[amsRefresh] " + reason + " refresh failed: " + (e && e.message ? e.message : e));
+            return false;
+        } finally {
+            amsRefreshSetBusy(false);
+            AMS_REFRESH_PROMISE = null;
+            if (AMS_REFRESH_RERUN) {
+                AMS_REFRESH_RERUN = false;
+                amsDbRefresh({ reason: reason });
+            } else if (!AMS_REFRESH_DEFERRED && amsRefreshDeferReason({ reason: "deferred" }) === "modal") {
+                amsRefreshDefer("modal");
+            }
+        }
+    };
+
+    AMS_REFRESH_PROMISE = run();
+    return AMS_REFRESH_PROMISE;
+}
+
+function amsNextCodeSeq(list, field, prefix) {
+    if (!Array.isArray(list)) return 0;
+    let max = 0;
+    list.forEach(function (item) {
+        const n = parseInt(String(item && item[field] || "").replace(/\D/g, ""), 10) || 0;
+        if (n > max) max = n;
+    });
+    return max + 1;
+}
+
+/* Wire the page-level triggers once (after the first network sync). */
+function amsStartLiveRefresh() {
+    if (AMS_REFRESH_WIRED) return;
+    AMS_REFRESH_WIRED = true;
+    AMS_REFRESH_LAST_SYNC = Date.now();
+    if (AMS_REFRESH_TIMER) clearInterval(AMS_REFRESH_TIMER);
+    AMS_REFRESH_TIMER = setInterval(function () {
+        amsDbRefresh({ reason: "interval" });
+    }, AMS_LIVE_REFRESH_MS);
+    if (typeof document !== "undefined" && document.addEventListener) {
+        document.addEventListener("visibilitychange", function () {
+            if (!document.hidden) amsDbRefresh({ reason: "visible" });
+        });
+    }
+    if (typeof window !== "undefined" && window.addEventListener) {
+        window.addEventListener("focus", function () {
+            amsDbRefresh({ reason: "focus" });
+        });
+    }
+    /* Any modal closing (however it was closed) may release a deferred
+       refresh. A class change on an overlay is enough - no per-page wiring. */
+    if (typeof MutationObserver === "function" && document.body) {
+        const observer = new MutationObserver(function (mutations) {
+            for (let i = 0; i < mutations.length; i++) {
+                const el = mutations[i].target;
+                if (el && el.classList && el.classList.contains("modal-overlay")) {
+                    if (!amsRefreshHasOpenModal()) amsRefreshFlushDeferred("modal");
+                    return;
+                }
+            }
+        });
+        observer.observe(document.body, { attributes: true, attributeFilter: ["class"], subtree: true });
+    }
+}
+
+/* The user clicked the topbar Refresh button. */
+function amsManualRefresh() {
+    if (typeof amsDbRefresh !== "function") return;
+    amsDbRefresh({ reason: "manual", force: true });
+}
 
 function amsWritesBlocked() {
     if (typeof amsUserCanWriteCurrentPage !== "function") return false;
@@ -703,6 +971,11 @@ async function amsPersistCollection(putPath, owner, storageKey, snapshot, key) {
         if (same) amsClearPendingWrite(storageKey);
     } catch (e) { amsClearPendingWrite(storageKey); }
     amsInvalidateCollectionsCache();
+    /* Pull the saved state back (cheap 200 -> apply -> repaint) so this tab
+       and other open tabs converge on the same rows, then flush anything a
+       modal/save deferral parked earlier. */
+    amsRefreshFlushDeferred("save");
+    amsDbRefresh({ reason: "save" });
 }
 
 async function amsDbSave(key) {

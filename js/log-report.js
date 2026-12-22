@@ -165,6 +165,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     amsPopulateLogFilters();
     amsApplyLogAccessGate();
+    if (typeof amsOnDataRefresh === "function") {
+        amsOnDataRefresh(function () {
+            amsPopulateLogFilters();
+            amsApplyLogAccessGate();
+        });
+    }
 });
 /*-------------- End of the code ------------------------------------------------*/
 /*==============================================================================
