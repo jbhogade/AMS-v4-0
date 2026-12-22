@@ -491,6 +491,9 @@ async function initLabelPassPrint() {
     amsWireLabelPassTabs();
     lppMount("displayId");
     lppMount("gatePass");
+    if (typeof amsOnDataRefresh === "function") {
+        amsOnDataRefresh(function () { lppMount("displayId"); lppMount("gatePass"); });
+    }
 
     const displaySearch = document.getElementById("lppDisplayIdSearch");
     const gateSearch = document.getElementById("lppGatePassSearch");

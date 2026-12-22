@@ -339,6 +339,13 @@ function distExportDetail() {
 /* =============================================================================
    6) PAGE INIT
    ===========================================================================*/
+function distRerenderFromData() {
+    DIST_STATE.rows = distBuildRows();
+    DIST_STATE.loaded = true;
+    distRenderSummary();
+    distRenderTable();
+}
+
 function initAssetDistribution() {
     amsDbEnsureLoaded().then(async () => {
         if (typeof amsYieldToBrowser === "function") await amsYieldToBrowser();
@@ -346,6 +353,7 @@ function initAssetDistribution() {
         DIST_STATE.loaded = true;
 
         amsSortRegisterRenderer("distTable", distRenderTable);
+        if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(distRerenderFromData);
 
         document.getElementById("distSearch").addEventListener("input", distRenderTable);
         document.getElementById("distOnlyWithAssets").addEventListener("change", distRenderTable);

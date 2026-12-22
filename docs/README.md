@@ -100,6 +100,8 @@ AMS-v4-0/                       <- live portal (SQL Server database AMS-v4-0)
 └── assets/                 <- images / icons (currently unused)
 ```
 
+Live data refresh: open pages poll `/api/collections` every 30 s (ETag conditional), on tab focus/visibility and via the topbar refresh button; new rows are applied in place and the page repaints without a reload (`js/dummy-data.js`, spec: `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`).
+
 ## How to Run
 
 **Live (recommended)** - requires SQL Server on Windows (see "Live Mode" above); run the Django backend.

@@ -1,5 +1,28 @@
 # AMS-v4-0 change log
 
+## 2026-12-21 — Live data refresh (auto-sync open pages from SQL Server)
+
+Pages now refresh their data from SQL Server automatically, without a hard
+reload, so a record saved on another tab, browser or workstation appears on
+already-open pages. `js/dummy-data.js` adds an ETag-conditional refresh loop
+(`amsDbRefresh`, `amsStartLiveRefresh`, `amsFetchAllCollectionsFresh`,
+`amsRefreshDeferred` handling): 30 s interval plus tab focus,
+visibilitychange and a manual topbar refresh button; `304` responses are a
+cheap no-op, `200` payloads update the shared arrays in place and repaint the
+current page through `amsOnDataRefresh` callbacks. Refreshes defer while a
+save is in flight, a modal is open, the tab is hidden or pending writes need
+replaying, and the session cache is now written only after a payload is
+applied so a skipped render can never be hidden behind a `304`. Saves
+(`amsPersistCollection`) trigger a follow-up refresh so edits converge across
+tabs. `js/layout.js` adds the topbar `#liveRefreshBtn` (spinning busy state,
+"last synced HH:MM" tooltip); `css/main.css` styles it. Repaint hooks added to
+dashboard, assets, mobiles, employees, sim-cards, master-table (consumables,
+spare parts, accessories, vendors, user master), access-rights, role-access,
+log-report, reports (preserves filter selections), asset-distribution,
+company and label-pass-print. Cache-bust: `dummy-data.js?v=sql3`,
+`layout.js?v=sql2`, `main.css?v=glass2` and bumped page scripts. Spec:
+`docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`. Page/form width: `.app-content` max-width raised 1600 -> 1920 px (2400 px on screens from 2200 px), default modal 560 -> 720 px, `.modal-lg` 760 -> 1040 px, Company form card 760 -> 1180 px, `.form-sheet` 820 -> 1040 px (`main.css`, `company.css`, `employees.css`; cache-bust `employees.css?v=ex6`, `company.css?v=wide1`).
+
 ## 2026-12-20 — Assign modal: "Replaced with Old Asset (NO OLD RECORD)" checkmark
 
 The Assign / Edit Assignment modal on Assets and Mobiles now has a

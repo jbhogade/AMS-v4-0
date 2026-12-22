@@ -1273,6 +1273,9 @@ async function initEmployees() {
     populateSelects();
     renderEmpStats();
     renderEmployeeTable();
+    if (typeof amsOnDataRefresh === "function") {
+        amsOnDataRefresh(function () { populateSelects(); renderEmpStats(); renderEmployeeTable(); });
+    }
 
     /* Toolbar events */
     document.getElementById("emp-search").addEventListener("input", renderEmployeeTable);

@@ -155,6 +155,9 @@ function renderTopbar(currentPage) {
             <div class="topbar-breadcrumb">Home &rsaquo; ${escapeHtml(pageInfo.title)} ${pageInfo.sub ? '&rsaquo; ' + escapeHtml(pageInfo.sub) : ''}</div>
         </div>
         <div class="topbar-spacer"></div>
+        <button type="button" class="live-refresh-btn" id="liveRefreshBtn" aria-label="Refresh data from the database" title="Refresh data from the database">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+        </button>
         <div class="notif-bell-wrap">
             <button class="notif-bell-trigger" id="notifBellTrigger" title="Notifications">${typeof amsUiIcon === "function" ? amsUiIcon("bell") : "Alerts"}</button>
             <span class="notif-bell-badge" id="notifBellBadge"></span>
@@ -187,6 +190,14 @@ function renderTopbar(currentPage) {
 
     /* Wire up the theme dropdown that was just created */
     buildThemeMenu("theme-select");
+
+    /* Live refresh button: pull any changes saved from other tabs / systems */
+    const liveRefreshBtn = document.getElementById("liveRefreshBtn");
+    if (liveRefreshBtn) {
+        liveRefreshBtn.addEventListener("click", function () {
+            if (typeof amsManualRefresh === "function") amsManualRefresh();
+        });
+    }
 
     /* User chip dropdown: My Profile / Logout */
     const chip = document.getElementById("user-chip");

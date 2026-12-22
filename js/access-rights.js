@@ -34,6 +34,7 @@ function amsApplyAccessGate() {
     document.getElementById("unlockedView").style.display = "block";
     document.getElementById("lockedView").style.display = "none";
     renderAccessTable();
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(renderAccessTable);
 }
 
 function amsWireAccessGate() {

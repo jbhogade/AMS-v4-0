@@ -754,6 +754,8 @@ function amsInitMasterTable() {
     }
     amsSortRegisterRenderer("masterTable", amsRenderMasterTable);
     amsRenderMasterTable();
+    /* Repaint on background data refresh so edits saved elsewhere show up. */
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(amsRenderMasterTable);
     document.getElementById("searchBox").addEventListener("input", amsRenderMasterTable);
     document.getElementById("btnAddMaster").addEventListener("click", amsMtOpenAdd);
 

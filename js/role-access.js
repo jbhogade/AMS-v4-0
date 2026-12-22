@@ -45,6 +45,7 @@ function amsApplyRoleAccessGate() {
     document.getElementById("unlockedView").style.display = "block";
     document.getElementById("lockedView").style.display = "none";
     renderRoleAccessTable();
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(renderRoleAccessTable);
 }
 /*-------------- End of the code ------------------------------------------------*/
 

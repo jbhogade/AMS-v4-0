@@ -1800,6 +1800,7 @@ async function initAssets() {
     if (typeof amsYieldToBrowser === "function") await amsYieldToBrowser();
     amsSortRegisterRenderer("assetTable", renderAssetTable);
     renderAssetTable();
+    if (typeof amsOnDataRefresh === "function") amsOnDataRefresh(renderAssetTable);
 
     /* Toolbar */
     document.getElementById("searchBox").addEventListener("input", renderAssetTable);

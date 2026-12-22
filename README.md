@@ -24,6 +24,8 @@ Live cut: lookups, employees, assets and other masters start empty. Only login a
 
 How it works: business data is stored in per-entity SQL tables (plus `data_json` on each row). The frontend loads every collection at startup and PUTs a collection back whenever the in-memory data changes (`js/dummy-data.js` data layer). Login accounts live in `dbo.ams_users` (PBKDF2-SHA256 hashed passwords, JWT sessions). User profiles live in `dbo.ams_user_profiles`.
 
+Live data refresh: already-open pages sync from SQL Server automatically - a 30 s ETag-conditional check plus tab focus/visibility and the topbar refresh button pull in rows saved from other tabs, browsers or workstations and repaint the page without a hard reload. Refreshes wait while a save is in flight or a modal is open; saves trigger a follow-up refresh so edits converge across tabs. See `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`.
+
 Account management: the **User Master** page (`pages/user-master.html`) now has a password field - new accounts are synced to `dbo.ams_users` via the API so they can actually log in. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
 
 ## Folder Structure
@@ -243,6 +245,7 @@ tokens so pinned cells stay readable while scrolling. Typography is DM Sans
 - [x] Auto IDs = `max + 1`; import date parse (`amsParseDMY`); For Reference = direct subordinates only
 - [x] SQL database backup (Super Root / Supreme Root) - SQL Server writes the `.bak` straight into `SQL-DB-Backup` (temporary write grant to the SQL service account, revoked after)
 
+- [x] Live data refresh (auto-sync open pages from SQL Server: ETag-conditional poll + focus/visibility/manual refresh, topbar refresh button, deferred while saving/modal open, post-save convergence, per-page repaint hooks)
 - [x] Assign modal NO OLD RECORD checkmark (Assets + Mobiles: "Replaced with Old Asset (NO OLD RECORD) - no old asset record in system" checkbox reveals a required Reason for Replacement + optional Replacement Note; confirming records the normal assignment and marks the record as the replacement (`noOldRecord`, reason/note, lifecycle remark, `Replaced old asset (NO OLD RECORD) - replacement recorded` history); shared `amsApplyNoOldRecordReplacement` helper; Edit mode prefills and unticking clears the replacement fields while keeping history)
 
 ## Code Comments Convention
