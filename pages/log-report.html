@@ -43,7 +43,7 @@
     <title>Log Report | Asset Management System</title>
 
     <link rel="stylesheet" href="../css/themes.css?v=glass1">
-    <link rel="stylesheet" href="../css/main.css?v=glass2">
+    <link rel="stylesheet" href="../css/main.css?v=pw1">
     <link rel="stylesheet" href="../css/embed-mode.css">
     <link rel="stylesheet" href="../css/role-gate.css">
 </head>
@@ -81,6 +81,12 @@
 
                 <!-- ==================== LOG CONTENT (Super Root / Supreme Root) ==================== -->
                 <div id="logReportContent" style="display:none;">
+                    <div class="log-tab-bar" role="tablist">
+                        <button type="button" class="log-tab-btn active" id="tabBtnActivity" data-log-tab="activity" role="tab" aria-selected="true">Activity Log</button>
+                        <button type="button" class="log-tab-btn" id="tabBtnError" data-log-tab="error" role="tab" aria-selected="false">Error Log</button>
+                    </div>
+
+                    <div id="logActivityPanel" class="log-tab-panel" style="display:block;">
                     <div class="visibility-note" id="visibilityNote"></div>
 
                     <div class="report-filters">
@@ -115,18 +121,80 @@
                             <table class="table" id="logTable"></table>
                         </div>
                     </div>
+                    </div><!-- /logActivityPanel -->
+
+                    <div id="logErrorPanel" class="log-tab-panel" style="display:none;">
+                        <div class="visibility-note" id="errorVisibilityNote">System and browser errors are always filed under Actor Role <strong>System Log</strong>. Only Super Root and Supreme Root can view them.</div>
+                        <div class="report-filters">
+                            <div class="form-field">
+                                <label>Search</label>
+                                <input type="text" id="errSearch" placeholder="Message, detail...">
+                            </div>
+                            <div class="form-field">
+                                <label>Source</label>
+                                <select id="errSource">
+                                    <option value="">All</option>
+                                    <option value="server">Server</option>
+                                    <option value="browser">Browser</option>
+                                </select>
+                            </div>
+                            <div class="form-field">
+                                <label>Category</label>
+                                <select id="errCategory"><option value="">All</option></select>
+                            </div>
+                            <div class="form-field">
+                                <label>Page</label>
+                                <select id="errPage"><option value="">All</option></select>
+                            </div>
+                            <div class="form-field">
+                                <label>From Date</label>
+                                <input type="date" id="errFromDate">
+                            </div>
+                            <div class="form-field">
+                                <label>To Date</label>
+                                <input type="date" id="errToDate">
+                            </div>
+                            <button class="btn" id="btnErrFilter">Apply</button>
+                            <button type="button" class="btn btn-secondary btn-clear-filters" id="btnErrClearFilters" title="Clear column filters">Clear filters</button>
+                            <button class="btn" id="btnErrCsv">Export Excel</button>
+                            <button class="btn" id="btnErrClear" style="display:none;">Clear Error Log</button>
+                        </div>
+
+                        <div class="card">
+                            <div class="table-wrap">
+                                <table class="table" id="errorLogTable"></table>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
         </main>
     </div>
 
-    <script defer src="../js/dummy-data.js?v=sql3"></script>
+    <!-- ==================== ERROR DETAIL MODAL ==================== -->
+    <div class="modal-overlay" id="errorDetailModal">
+        <div class="modal modal-lg">
+            <div class="modal-header">
+                <h3 id="errorDetailTitle">Error Detail</h3>
+                <button type="button" class="modal-close" id="btnErrorDetailClose" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body">
+                <pre class="error-detail-pre" id="errorDetailBody"></pre>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="btnErrorDetailClose2">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script defer src="../js/dummy-data.js?v=el2"></script>
+    <script defer src="../js/error-log.js?v=el2"></script>
     <script defer src="../js/theme.js?v=glass1"></script>
     <script defer src="../js/app.js?v=fz2"></script>
-    <script defer src="../js/layout.js?v=sql2"></script>
+    <script defer src="../js/layout.js?v=pw1"></script>
     <script defer src="../js/sortable.js"></script>
     <script defer src="../js/xlsx-helpers.js"></script>
-    <script defer src="../js/log-report.js?v=fz3"></script>
+    <script defer src="../js/log-report.js?v=el2"></script>
 </body>
 </html>
 <!--

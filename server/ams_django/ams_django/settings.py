@@ -63,6 +63,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "ams.middleware.SecurityHeadersMiddleware",
     "ams.middleware.InitDbMiddleware",
+    "ams.middleware.ErrorLogMiddleware",
 ]
 
 ROOT_URLCONF = "ams_django.urls"

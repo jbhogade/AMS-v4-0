@@ -15,7 +15,7 @@ import pyodbc
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 
-from . import access, crypto, passwords, throttle
+from . import access, crypto, errors as error_log, passwords, throttle
 from .db import (
     ALLOWED_KEYS,
     CollectionSaveError,
@@ -51,8 +51,86 @@ ROOT_ROLES = ("Super Root", "Supreme Root")
 MAX_COLLECTION_BYTES = 16_000_000
 
 
-def _db_error():
+def _record_server_error(request, category, message, detail=None, level="error"):
+    """Best-effort write to the Error Log (Actor Role always System Log)."""
+    try:
+        actor = ""
+        user = getattr(request, "user", None)
+        if isinstance(user, dict):
+            actor = user.get("username") or ""
+        elif user is not None:
+            actor = getattr(user, "username", "") or ""
+        actor = actor or getattr(request, "username", "") or ""
+        page = ""
+        try:
+            referer = request.META.get("HTTP_REFERER") or ""
+        except Exception:
+            referer = ""
+        if referer:
+            page = referer.split("?", 1)[0][:200]
+        endpoint = getattr(request, "path", "") or ""
+        entry = error_log.make_entry(
+            source="server",
+            level=level,
+            category=category,
+            message=message,
+            detail=detail,
+            page=page,
+            actor_username=actor or error_log.SYSTEM_ACTOR_USERNAME,
+            endpoint=endpoint,
+            ip_address=_client_ip(request),
+        )
+        try:
+            db = getattr(request, "db", None) or get_db()
+            db.log_error(
+                source="server",
+                level=entry["level"],
+                category=entry["category"],
+                message=entry["message"],
+                detail=entry["detail"],
+                page=entry["page"],
+                actor_username=entry["actorUsername"],
+                endpoint=entry["endpoint"],
+                ip_address=entry["ip"],
+            )
+        except Exception:
+            error_log.append_fallback(settings.FRONTEND_ROOT, entry)
+        return entry
+    except Exception:  # noqa: BLE001 - error logging must never break a request
+        return None
+
+
+def _db_error(ex=None, request=None, context=None):
+    if ex is not None:
+        try:
+            _record_db_error(ex, request, context)
+        except Exception:  # noqa: BLE001
+            pass
     return JsonResponse({"error": DB_UNAVAILABLE_MSG}, status=503)
+
+
+def _record_db_error(ex, request, context=None):
+    category = error_log.classify_db_error(ex)
+    message, detail = error_log.summarize_exception(ex)
+    if context:
+        detail = f"{context}\n{detail}" if detail else str(context)
+    if request is not None:
+        _record_server_error(request, category, message, detail, "error")
+    else:
+        try:
+            error_log.append_fallback(
+                settings.FRONTEND_ROOT,
+                error_log.make_entry(
+                    source="server",
+                    level="error",
+                    category=category,
+                    message=message,
+                    detail=detail,
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    return category
 
 
 def _body_json(request):
@@ -79,8 +157,8 @@ def require_auth(view):
         try:
             db = get_db()
             user = db.find_user(request.username)
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
         try:
             token_version = int(claims.get("token_version"))
         except (TypeError, ValueError):
@@ -186,8 +264,8 @@ def login(request):
             # username exists.
             salt, stored = _dummy_password_hash()
             password_ok = crypto.verify_password(password, salt, stored)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
 
     if user is None or not user["active"] or not password_ok:
         throttle.record_failure(username, ip)
@@ -206,8 +284,8 @@ def login(request):
     max_sessions = int(getattr(settings, "MAX_CONCURRENT_SESSIONS", 3))
     try:
         blocked = db.create_session(jti, user["username"], expires_at, max_sessions)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
     if blocked is not None:
         db.log_security_event(
             "login_blocked", user["username"], None, "max sessions", ip
@@ -270,8 +348,8 @@ def logout(request):
             )
         # Revoke only this token so the user's other tabs/devices stay signed in.
         db.revoke_token(jti, request.username, expires_at)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
     db.log_security_event(
         "logout", request.username, request.username, None, _client_ip(request)
     )
@@ -295,8 +373,8 @@ def refresh(request):
     try:
         db = get_db()
         db.touch_session(jti, expires_at)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
     name = user["display_name"] or user["linked_employee"] or user["username"]
     token = crypto.create_token(
         user["username"], user["role"], name, settings,
@@ -317,8 +395,8 @@ def me(request):
     if request.method == "GET":
         try:
             prefs = db.get_user_preferences(user["username"])
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
         return JsonResponse(profile_dict(user, prefs))
 
     if request.method != "PUT":
@@ -376,8 +454,8 @@ def me(request):
         try:
             db.revoke_all_sessions(updated["username"])
             db.create_session(new_jti, updated["username"], expires_at, 10 ** 6)
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
         name = updated["display_name"] or updated["linked_employee"] or updated["username"]
         profile["token"] = crypto.create_token(
             updated["username"], updated["role"], name, settings,
@@ -399,8 +477,8 @@ def preferences(request):
     if request.method == "GET":
         try:
             return JsonResponse(db.get_user_preferences(user["username"]))
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
 
     if request.method != "PUT":
         return HttpResponse(status=405)
@@ -434,24 +512,24 @@ def preferences(request):
     try:
         saved = db.save_user_preferences(user["username"], theme, pinned)
         return JsonResponse(saved)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
 
 
 @require_auth
 def users(request):
     try:
         db = get_db()
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
 
     if request.method == "GET":
         if not is_root(request.role):
             return HttpResponse(status=403)
         try:
             return JsonResponse([user_summary(u) for u in db.list_users()], safe=False)
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
 
     if request.method != "POST":
         return HttpResponse(status=405)
@@ -492,8 +570,8 @@ def users(request):
             "user_create", username, request.username, f"role={role}", _client_ip(request)
         )
         return JsonResponse({"ok": True, "username": username, "role": role})
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
 
 
 @require_auth
@@ -503,8 +581,8 @@ def user_detail(request, username):
     try:
         db = get_db()
         user = db.find_user(username)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
     if user is None:
         return JsonResponse({"error": f"User '{username}' not found."}, status=404)
 
@@ -549,8 +627,8 @@ def user_detail(request, username):
                     _client_ip(request),
                 )
             return JsonResponse({"ok": True, "username": username})
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
 
     if request.method == "DELETE":
         if user["role"] == "Supreme Root":
@@ -563,8 +641,8 @@ def user_detail(request, username):
                 "user_delete", username, request.username, None, _client_ip(request)
             )
             return JsonResponse({"ok": True, "username": username})
-        except pyodbc.Error:
-            return _db_error()
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
 
     return HttpResponse(status=405)
 
@@ -600,8 +678,8 @@ def collections_all(request):
         response["ETag"] = etag
         response["Cache-Control"] = "private, no-cache"
         return response
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
 
 
 # ---- /api/collection ---------------------------------------------------------
@@ -640,8 +718,156 @@ def collection(request, key):
         return JsonResponse({"ok": True, "collection": key})
     except CollectionSaveError as ex:
         return JsonResponse({"error": str(ex)}, status=409)
-    except pyodbc.Error:
-        return _db_error()
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
+
+
+# ---- /api/errors (Error Log) -------------------------------------------------
+
+MAX_ERROR_BODY_BYTES = 16_000
+ERROR_REPORT_LIMIT = 500
+
+
+def _merge_error_rows(db_rows, fallback_rows, limit):
+    merged = list(fallback_rows) + list(db_rows)
+    for row in merged:
+        row["actorRole"] = error_log.SYSTEM_ACTOR_ROLE
+    return merged[: max(1, min(int(limit or 500), 1000))]
+
+
+def errors(request):
+    """Error Log: GET list (roots), POST browser report (rate-limited),
+    DELETE clear (Supreme Root only). Every row is filed under
+
+    Actor Role = System Log, regardless of who triggered or is viewing it."""
+    if request.method == "POST":
+        return _report_browser_error(request)
+
+    if request.method in ("GET", "DELETE"):
+        return _errors_authed(request)
+
+    return HttpResponse(status=405)
+
+
+@require_auth
+def _errors_authed(request):
+    return _errors_root_action(request)
+
+
+def _report_browser_error(request):
+    try:
+        raw_len = int(request.META.get("CONTENT_LENGTH") or 0)
+    except (TypeError, ValueError):
+        raw_len = 0
+    body_bytes = request.body or b""
+    if len(body_bytes) > MAX_ERROR_BODY_BYTES or raw_len > MAX_ERROR_BODY_BYTES:
+        return JsonResponse({"error": "Payload too large."}, status=413)
+    body, err = _body_json(request)
+    if err:
+        return err
+    if not isinstance(body, dict):
+        return JsonResponse({"error": "Body must be a JSON object."}, status=400)
+
+    ip = _client_ip(request)
+    if not throttle.allow_error_report(ip):
+        return JsonResponse({"error": "Too many error reports. Try again later."}, status=429)
+
+    actor = ""
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Bearer "):
+        try:
+            claims = crypto.validate_token(auth[7:].strip(), settings)
+            actor = claims.get("nameidentifier") or claims.get("sub") or ""
+        except Exception:  # noqa: BLE001 - stale/expired tokens still allow reports
+            actor = ""
+
+    detail = body.get("detail")
+    if detail is not None and not isinstance(detail, str):
+        try:
+            detail = json.dumps(detail, ensure_ascii=False, default=str)
+        except Exception:  # noqa: BLE001
+            detail = str(detail)
+    entry = error_log.make_entry(
+        source="browser",
+        level=body.get("level") or error_log.DEFAULT_LEVEL,
+        category=body.get("category") or "client_other",
+        message=str(body.get("message") or "Browser error"),
+        detail=detail,
+        page=body.get("page"),
+        actor_username=actor or error_log.SYSTEM_ACTOR_USERNAME,
+        endpoint=body.get("endpoint"),
+        ip_address=ip,
+    )
+    entry["actorRole"] = error_log.SYSTEM_ACTOR_ROLE
+    try:
+        db = get_db()
+        db.log_error(
+            source="browser",
+            level=entry["level"],
+            category=entry["category"],
+            message=entry["message"],
+            detail=entry["detail"],
+            page=entry["page"],
+            actor_username=entry["actorUsername"],
+            endpoint=entry["endpoint"],
+            ip_address=entry["ip"],
+        )
+    except Exception:  # noqa: BLE001 - log_error already falls back; never fail the client
+        pass
+    return JsonResponse({"ok": True, "source": "browser", "category": entry["category"]})
+
+
+def _errors_root_action(request):
+    if request.method == "DELETE":
+        if request.role != "Supreme Root":
+            return JsonResponse(
+                {"error": "Only Supreme Root can clear the Error Log."}, status=403
+            )
+        try:
+            db = get_db()
+            db.clear_errors()
+        except Exception as ex:  # noqa: BLE001
+            try:
+                _record_db_error(ex, request, "error_log_clear")
+            except Exception:  # noqa: BLE001
+                pass
+        error_log.clear_fallback(settings.FRONTEND_ROOT)
+        try:
+            db = get_db()
+            db.log_security_event(
+                "error_log_clear", request.username, request.username,
+                "cleared error log", _client_ip(request),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return JsonResponse({"ok": True})
+
+    if not is_root(request.role):
+        return JsonResponse(
+            {"error": "Only Super Root and Supreme Root can view the Error Log."},
+            status=403,
+        )
+    try:
+        limit = int(request.GET.get("limit") or ERROR_REPORT_LIMIT)
+    except (TypeError, ValueError):
+        limit = ERROR_REPORT_LIMIT
+    fallback_rows = error_log.read_fallback(settings.FRONTEND_ROOT, limit)
+    db_rows = []
+    db_unavailable = False
+    try:
+        db = get_db()
+        db_rows = db.list_errors(limit)
+    except Exception as ex:  # noqa: BLE001
+        db_unavailable = True
+        try:
+            _record_db_error(ex, request, "error_log_list")
+        except Exception:  # noqa: BLE001
+            pass
+    rows = _merge_error_rows(db_rows, fallback_rows, limit)
+    payload = {"errors": rows, "actorRole": error_log.SYSTEM_ACTOR_ROLE}
+    if db_unavailable:
+        payload["dbUnavailable"] = True
+    return JsonResponse(payload)
 
 
 # ---- /api/health -------------------------------------------------------------

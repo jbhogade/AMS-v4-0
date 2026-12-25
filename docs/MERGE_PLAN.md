@@ -1003,3 +1003,10 @@ Frontend-only change carried by both repos (assets + mobiles):
 - ETag-conditional refresh loop in `js/dummy-data.js` (30 s interval, focus, visibilitychange, topbar `#liveRefreshBtn`), deferred while saving/modal open/hidden, cache written only after apply, post-save convergence.
 - Repaint hooks in every page script; Reports preserves filter selections.
 - Spec: `docs/superpowers/specs/2026-12-21-live-data-refresh-design.md`.
+
+---
+
+## Error Log (2026-12-25)
+
+Mirrored from AMS-Test. Dedicated `dbo.ams_error_log`, `/api/errors`, Error Log tab in Log Report, Actor Role always `System Log`. Schema init auto-creates the table and backfills leftover Database-unavailable activity rows.
+
