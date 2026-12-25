@@ -327,6 +327,14 @@ async function amsApiFetch(path, opts) {
     try {
         res = await fetch(AMS_API_BASE + path, opts);
     } catch (e) {
+        if (typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_api",
+                message: "Cannot reach the AMS-v4-0 API (" + String(path || "") + ")",
+                detail: (e && e.message) ? e.message : String(e),
+                endpoint: String(path || "").slice(0, 200)
+            });
+        }
         throw new Error("Cannot reach the AMS-v4-0 API. Start the Django server (python manage.py runserver) and refresh.");
     }
     /* One transparent retry after a silent refresh: an expired-but-refreshable
@@ -356,6 +364,7 @@ async function amsApiFetch(path, opts) {
         }
         throw new Error(msg);
     }
+    const isErrorLogCall = /^\/api\/errors(?:\?|$)/.test(String(path || ""));
     if (!res.ok) {
         let msg = "API error " + res.status;
         try {
@@ -364,6 +373,15 @@ async function amsApiFetch(path, opts) {
                 msg = j.error || j.detail || j.title || j.message;
             }
         } catch (e) { /* non-JSON error */ }
+        if (!isErrorLogCall && typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_api",
+                message: "HTTP " + res.status + " on " + String(path || ""),
+                detail: msg,
+                endpoint: String(path || "").slice(0, 200),
+                level: res.status >= 500 ? "error" : "warning"
+            });
+        }
         throw new Error(msg);
     }
     const text = await res.text();
@@ -438,6 +456,11 @@ function amsDbApplyPayload(payload) {
         const arr = AMS_COLLECTIONS[key]();
         arr.length = 0;
         if (Array.isArray(payload[key])) arr.push.apply(arr, payload[key]);
+        if ((key === "activityLog" || key === "notifications") && typeof amsIsSystemErrorMessage === "function") {
+            arr.forEach(e => {
+                if (e && amsIsSystemErrorMessage(e.message)) e.actorRole = "System Log";
+            });
+        }
     });
     Object.keys(AMS_DOC_COLLECTIONS).forEach(key => {
         const doc = payload[key];
@@ -956,6 +979,14 @@ async function amsPersistCollection(putPath, owner, storageKey, snapshot, key) {
         await amsApiPut(putPath, snapshot);
     } catch (e) {
         amsStashPendingWrite(owner, key, snapshot);
+        if (typeof amsReportError === "function") {
+            amsReportError({
+                category: "client_save",
+                message: "Save failed for " + String(key || ""),
+                detail: (e && e.message) ? e.message : String(e),
+                endpoint: String(putPath || "").slice(0, 200)
+            });
+        }
         if (typeof amsToast === "function") {
             amsToast("Save failed: " + e.message + " Your change is kept and will retry automatically.", "danger");
         }
@@ -1092,6 +1123,14 @@ async function amsReplayPendingWrites() {
             amsClearPendingWrite(storageKey);
             if (typeof amsToast === "function") amsToast("Recovered unsaved change to " + key + ".", "success");
         } catch (e) {
+            if (typeof amsReportError === "function") {
+                amsReportError({
+                    category: "client_save",
+                    message: "Pending write replay failed for " + String(key || ""),
+                    detail: (e && e.message) ? e.message : String(e),
+                    endpoint: "/api/collection/" + key
+                });
+            }
             /* Still failing (offline / still unauthorized) - keep it for next time. */
             return;
         }
@@ -1918,13 +1957,23 @@ function amsTimeAgo(iso) {
     return `${Math.floor(hrs / 24)}d ago`;
 }
 
+function amsIsSystemErrorMessage(message) {
+    const m = String(message || "");
+    return /^Database unavailable/i.test(m)
+        || /^Cannot reach the AMS-/i.test(m)
+        || /^API error 5\d\d/i.test(m)
+        || /^HTTP 5\d\d/i.test(m)
+        || /^SQL backup failed/i.test(m);
+}
+
 /* Call this from ANY page to notify: amsNotify("message", "success") */
 function amsNotify(message, type) {
     type = type || "info";
     const actor = amsActorMeta();
+    const system = amsIsSystemErrorMessage(message);
     const entry = {
         message, type, time: new Date().toISOString(),
-        actorRole: actor.actorRole,
+        actorRole: system ? "System Log" : actor.actorRole,
         actorUsername: actor.actorUsername,
         page: document.title.replace(/^.* - /, "") || location.pathname,
     };

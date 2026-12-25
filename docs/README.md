@@ -26,6 +26,8 @@ How it works: business data is stored in per-entity SQL tables (plus `data_json`
 
 Account management: the **User Master** page (`pages/user-master.html`) now has a password field - new accounts are synced to `dbo.ams_users` via the API so they can actually log in. The topbar user chip (display name, **My Profile**, **Logout**) opens the profile page (`pages/profile.html`) to edit profile fields or change the password.
 
+Error Log: Log Report (`pages/log-report.html`) has an **Error Log** tab next to Activity Log (Super Root / Supreme Root only). Server and browser errors are stored in `dbo.ams_error_log` with **Actor Role `System Log`**. Database-unavailable messages that previously appeared in the Activity Log under the signed-in role are re-filed as System Log. See `docs/superpowers/specs/2026-12-24-error-log-design.md`.
+
 ## Folder Structure
 
 ```

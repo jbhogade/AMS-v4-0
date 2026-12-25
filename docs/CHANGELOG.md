@@ -1,5 +1,15 @@
 # AMS-v4-0 change log
 
+## 2026-12-25 — Error Log (server + browser errors, Actor Role = System Log)
+
+Mirrored from AMS-Test. Per `docs/superpowers/specs/2026-12-24-error-log-design.md`:
+
+- New table `dbo.ams_error_log` + `IX_ams_error_log_time` in `db.py` and `database/AMS-v4-0.sql`. Schema init creates the table and backfills `actor_role = System Log` on existing error/activity rows whose message is a database-unavailable / 5xx system error.
+- `ams/errors.py`, `/api/errors` GET/POST/DELETE, `ErrorLogMiddleware`, JSONL fallback `server/ams_django/error-log-fallback.jsonl`.
+- Frontend `js/error-log.js` on every page; Log Report Activity / Error Log tabs; Actor Role forced to `System Log` for system errors even if they previously landed in the Activity Log under the signed-in user's role.
+- Cache-bust `?v=el2`.
+
+
 ## 2026-12-21 — Live data refresh (auto-sync open pages from SQL Server)
 
 Pages now refresh their data from SQL Server automatically, without a hard

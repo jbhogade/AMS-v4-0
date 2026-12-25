@@ -13,5 +13,6 @@ urlpatterns = [
     path("api/collections", views.collections_all, name="collections_all"),
     path("api/collection/<str:key>", views.collection, name="collection"),
     path("api/backup", views.backup, name="backup"),
+    path("api/errors", views.errors, name="errors"),
     path("api/health", views.health, name="health"),
 ]

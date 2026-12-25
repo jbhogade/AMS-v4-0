@@ -103,3 +103,34 @@ def reset_all():
     """Test helper: forget every tracked failure/lock."""
     with _lock:
         _entries.clear()
+
+
+# ---- browser error-report throttle (per client IP) --------------------------
+
+ERROR_MAX = 30
+ERROR_WINDOW = timedelta(minutes=5)
+_error_hits = {}
+
+
+def allow_error_report(ip):
+    """Sliding-window limit for anonymous POST /api/errors reports."""
+    key = ip or "unknown"
+    now = _now()
+    cutoff = now - ERROR_WINDOW
+    with _lock:
+        if len(_error_hits) > MAX_TRACKED_KEYS:
+            for stale in [k for k, v in _error_hits.items() if not v or v[-1] <= cutoff]:
+                _error_hits.pop(stale, None)
+        hits = _error_hits.setdefault(key, deque())
+        while hits and hits[0] <= cutoff:
+            hits.popleft()
+        if len(hits) >= ERROR_MAX:
+            return False
+        hits.append(now)
+        return True
+
+
+def reset_error_reports():
+    """Test helper: forget all browser error-report counters."""
+    with _lock:
+        _error_hits.clear()
