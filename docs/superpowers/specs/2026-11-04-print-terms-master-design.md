@@ -65,7 +65,7 @@ Shared helper (e.g. `amsGetPrintTerms(formUsedOn)`):
 
 If the matching count is 0 or 1, omit the terms section entirely. If 2–50, print a numbered list.
 
-Replace hardcoded `terms` arrays in `js/assets.js`, `js/print-forms.js`, `js/mobiles.js`, and `js/sim-cards.js`. Leave `js/mobiles-legacy.js` unchanged.
+Replace hardcoded `terms` arrays in `js/assets.js`, `js/print-forms.js`, `js/mobiles.js`, and `js/sim-cards.js`.
 
 Form `usedOn` mapping:
 
@@ -92,7 +92,6 @@ Required on save: `text`, `usedOn`, `sortOrder`. Blank text cannot be saved.
 ## Out of scope
 
 - AMS-v4-0 until explicitly asked
-- `mobiles-legacy.js`
 - Drag-and-drop reorder
 - Per-company or per-site term sets
 - Mobile Handover / SIM Handover Used On values
