@@ -858,10 +858,22 @@ function amsDownloadAssetView() {
 }
 
 /* Downloads the "Mobile ID Record" (lifecycle history) currently shown as Excel. */
+/* "Assign To (Subordinate / Actual User)" text for a history event. */
+function amsHistoryActualUserText(h) {
+    h = h || {};
+    if (h.assignedToSubordinate) {
+        const s = typeof amsGetEmployeeByAmsId === "function" ? amsGetEmployeeByAmsId(h.assignedToSubordinate) : null;
+        if (s) return `${s.name} (${amsGetEmployeeDisplayId(s)})`;
+        return String(h.assignedToSubordinate);
+    }
+    if (h.assignedSubText) return `${h.assignedSubText} (Other / Not in User Master)`;
+    return "";
+}
+
 function amsDownloadAssetHistory() {
     const a = AST_STATE.assets.find(x => x.id === AST_STATE.historyKey);
     if (!a) return;
-    const headers = ["Date", "Type", "Action", "Emp Code", "Emp Name", "Department", "Mobile ID (Full)", "Status", "Accessories"];
+    const headers = ["Date", "Type", "Action", "Emp Code", "Emp Name", "Department", "Assign To (Subordinate / Actual User)", "Mobile ID (Full)", "Status", "Accessories"];
     const rows = a.history.map(h => [
         amsFormatDate(h.date) || "-",
         amsHistoryEventType(h.action).label,
@@ -869,6 +881,7 @@ function amsDownloadAssetHistory() {
         amsHistoryEmpDisplayId(h) || "-",
         h.empName || "-",
         h.empDept || "-",
+        amsHistoryActualUserText(h) || "-",
         h.assetIdFull || amsComputeFullId(a) || "-",
         h.statusLabel || "-",
         (typeof amsAccessoriesText === "function" ? amsAccessoriesText(h.accessories) : h.accessories) || "-",
@@ -1046,6 +1059,8 @@ function amsConfirmAssign() {
         return;
     }
 
+    const actualSubId = a.assignedToSubordinate || null;
+    const actualSubText = a.assignedSubText || null;
     const isEdit = AST_STATE.assignMode === "edit";
     amsPushItemHistory(a, "mobile", {
         date: assignDate,
@@ -1053,6 +1068,8 @@ function amsConfirmAssign() {
         empId: directEmp ? directEmp.empId : "", empName: directEmp ? directEmp.name : "", empDept: directEmp ? directEmp.dept : "",
         assetIdFull: a.id, statusLabel: "Assigned",
         accessories: accessories.length ? accessories.join(", ") : "",
+        assignedToSubordinate: actualSubId,
+        assignedSubText: actualSubText,
     });
 
     if (wantsNoOld) {
@@ -1065,6 +1082,8 @@ function amsConfirmAssign() {
                 empId: directEmp ? directEmp.empId : "", empName: directEmp ? directEmp.name : "", empDept: directEmp ? directEmp.dept : "",
                 assetIdFull: a.id, statusLabel: "Assigned",
                 accessories: accessories.length ? accessories.join(", ") : "",
+                assignedToSubordinate: actualSubId,
+                assignedSubText: actualSubText,
             },
         });
     } else if (a.noOldRecord) {
@@ -1095,11 +1114,15 @@ function amsReturnAsset(key) {
     const prevEmp = a.assignedTo ? amsGetEmployeeByAmsId(a.assignedTo) : null;
     if (!confirm(`Mark "${amsComputeFullId(a)}" as Returned (In Store)?`)) return;
 
+    const prevSubId = a.assignedToSubordinate || null;
+    const prevSubText = a.assignedSubText || null;
     amsPushItemHistory(a, "mobile", {
         date: new Date().toISOString().slice(0, 10), action: "Returned",
         empId: prevEmp ? prevEmp.empId : "", empName: prevEmp ? prevEmp.name : "", empDept: prevEmp ? prevEmp.dept : "",
         assetIdFull: amsBaseDisplayId(a), statusLabel: "In Store",
         accessories: typeof amsAccessoriesText === "function" ? amsAccessoriesText(a.accessories) : ((a.accessories && a.accessories.length) ? a.accessories.join(", ") : ""),
+        assignedToSubordinate: prevSubId,
+        assignedSubText: prevSubText,
     });
 
     if (typeof amsUnlinkMobileSim === "function" && amsUnlinkMobileSim(a, false)) amsDbSaveAsync("simCards");
@@ -1133,6 +1156,8 @@ function amsConfirmTransfer() {
     a.currentSite = newSite; a.site = newSite;
     a.status = newStatus;
     const emp = a.assignedTo ? amsGetEmployeeByAmsId(a.assignedTo) : null; /* captured before clearing, for the history log */
+    const prevSubId = a.assignedToSubordinate || null;
+    const prevSubText = a.assignedSubText || null;
     if (["Transfer", "Not Working", "Retired / Scrapped", "Replaced"].includes(newStatus)) {
         if (typeof amsUnlinkMobileSim === "function" && amsUnlinkMobileSim(a, false)) amsDbSaveAsync("simCards");
         a.assignedTo = null; a.assignedToSubordinate = null; a.assignedSubText = null; a.assignedDepartment = null; a.assignedDeptText = null; a.usageNote = null; a.dept = ""; a.assignedDate = "";
@@ -1143,6 +1168,8 @@ function amsConfirmTransfer() {
         date: transferDate, action: `Transferred to ${newSite}`,
         empId: emp ? emp.empId : "", empName: emp ? emp.name : "", empDept: emp ? emp.dept : "",
         assetIdFull: a.id, statusLabel: newStatus,
+        assignedToSubordinate: prevSubId,
+        assignedSubText: prevSubText,
     });
     amsNotify(`Mobile transferred: ${a.id} moved to ${newSite}`, "info");
 
@@ -1159,6 +1186,8 @@ function amsMarkNotWorking(key) {
     if (!a) return;
     if (!confirm(`Mark "${amsComputeFullId(a)}" as Not Working?`)) return;
     const emp = a.assignedTo ? amsGetEmployeeByAmsId(a.assignedTo) : null;
+    const prevSubId = a.assignedToSubordinate || null;
+    const prevSubText = a.assignedSubText || null;
     a.status = "Not Working";
     if (typeof amsUnlinkMobileSim === "function" && amsUnlinkMobileSim(a, false)) amsDbSaveAsync("simCards");
     a.assignedTo = null; a.assignedToSubordinate = null; a.assignedSubText = null; a.assignedDepartment = null; a.assignedDeptText = null; a.usageNote = null; a.dept = ""; a.assignedDate = "";
@@ -1167,6 +1196,8 @@ function amsMarkNotWorking(key) {
         date: new Date().toISOString().slice(0, 10), action: "Not Working",
         empId: emp ? emp.empId : "", empName: emp ? emp.name : "", empDept: emp ? emp.dept : "",
         assetIdFull: a.id, statusLabel: "Not Working",
+        assignedToSubordinate: prevSubId,
+        assignedSubText: prevSubText,
     });
     amsNotify(`Mobile marked Not Working: ${a.id}`, "warning");
     amsDbSaveAsync("mobiles");
@@ -1178,6 +1209,8 @@ function amsRetireAsset(key) {
     if (!a) return;
     if (!confirm(`Retire / Scrap "${amsComputeFullId(a)}"? This is normally the end of its lifecycle.`)) return;
     const emp = a.assignedTo ? amsGetEmployeeByAmsId(a.assignedTo) : null;
+    const prevSubId = a.assignedToSubordinate || null;
+    const prevSubText = a.assignedSubText || null;
     a.status = "Retired / Scrapped";
     if (typeof amsUnlinkMobileSim === "function" && amsUnlinkMobileSim(a, false)) amsDbSaveAsync("simCards");
     a.assignedTo = null; a.assignedToSubordinate = null; a.assignedSubText = null; a.assignedDepartment = null; a.assignedDeptText = null; a.usageNote = null; a.dept = ""; a.assignedDate = "";
@@ -1186,6 +1219,8 @@ function amsRetireAsset(key) {
         date: new Date().toISOString().slice(0, 10), action: "Retired / Scrapped",
         empId: emp ? emp.empId : "", empName: emp ? emp.name : "", empDept: emp ? emp.dept : "",
         assetIdFull: a.id, statusLabel: "Retired / Scrapped",
+        assignedToSubordinate: prevSubId,
+        assignedSubText: prevSubText,
     });
     amsNotify(`Mobile retired/scrapped: ${a.id}`, "danger");
     amsDbSaveAsync("mobiles");
@@ -1362,18 +1397,24 @@ function amsSubmitReplaceForm(e) {
     newAsset.id = amsComputeFullId(newAsset);
 
     newAsset.assignedDate = issueDate;
+    const replSubId = newAsset.assignedToSubordinate || null;
+    const replSubText = newAsset.assignedSubText || null;
     amsPushItemHistory(newAsset, "mobile", {
         date: issueDate, action: `Assigned (Replacement for ${amsBaseDisplayId(old)})`,
         empId: old.assignedTo || "", empName: oldEmp ? oldEmp.name : "", empDept: old.dept || "", assetIdFull: newAsset.id, statusLabel: newAsset.status,
         accessories: (newAsset.accessories && newAsset.accessories.length) ? newAsset.accessories.join(", ") : "",
         note: replDetail,
+        assignedToSubordinate: replSubId,
+        assignedSubText: replSubText,
     });
 
     /* ---- Mark the old asset Replaced, clear its assignment, link to the new asset ---- */
     const oldPrevEmp = old.assignedTo ? amsGetEmployeeByAmsId(old.assignedTo) : null;
+    const oldPrevSubId = old.assignedToSubordinate || null;
+    const oldPrevSubText = old.assignedSubText || null;
     old.status = "Replaced";
     if (typeof amsUnlinkMobileSim === "function" && amsUnlinkMobileSim(old, false)) amsDbSaveAsync("simCards");
-    old.assignedTo = null; old.assignedToSubordinate = null; old.assignedDepartment = null; old.assignedDeptText = null; old.usageNote = null; old.dept = ""; old.assignedDate = "";
+    old.assignedTo = null; old.assignedToSubordinate = null; old.assignedSubText = null; old.assignedDepartment = null; old.assignedDeptText = null; old.usageNote = null; old.dept = ""; old.assignedDate = "";
     old.replacedByAssetId = amsBaseDisplayId(newAsset);
     old.id = amsComputeFullId(old);
     if (typeof amsSyncMobileToSimNumber === "function") {
@@ -1383,6 +1424,8 @@ function amsSubmitReplaceForm(e) {
         date: today, action: `Replaced by ${amsBaseDisplayId(newAsset)}`, note: replDetail,
         empId: oldPrevEmp ? oldPrevEmp.empId : "", empName: oldPrevEmp ? oldPrevEmp.name : "", empDept: oldPrevEmp ? oldPrevEmp.dept : "",
         assetIdFull: old.id, statusLabel: "Replaced",
+        assignedToSubordinate: oldPrevSubId,
+        assignedSubText: oldPrevSubText,
     });
     amsNotify(`Mobile replaced: ${amsBaseDisplayId(old)} \u2192 ${amsComputeFullId(newAsset)}`, "warning");
 
@@ -1413,6 +1456,8 @@ function amsSubmitReplaceNoOldRecord(asset) {
             empId: asset.assignedTo || "", empName: holderEmp ? holderEmp.name : (asset.assignedSubText || ""), empDept: asset.dept || "",
             assetIdFull: asset.id, statusLabel: asset.status,
             accessories: (asset.accessories && asset.accessories.length) ? asset.accessories.join(", ") : "",
+            assignedToSubordinate: asset.assignedToSubordinate || null,
+            assignedSubText: asset.assignedSubText || null,
         },
     });
     amsNotify(`Replacement recorded for ${amsBaseDisplayId(asset)} (no old mobile record)`, "success");
@@ -1694,6 +1739,8 @@ function amsSubmitSwapForm(e) {
         empDept: srcEmp ? srcEmp.dept : "",
         assetIdFull: src.id,
         statusLabel: src.status,
+        assignedToSubordinate: src.assignedToSubordinate || null,
+        assignedSubText: src.assignedSubText || null,
     });
     amsPushItemHistory(tgt, "mobile", {
         date: swapDate,
@@ -1705,6 +1752,8 @@ function amsSubmitSwapForm(e) {
         assetIdFull: tgt.id,
         statusLabel: tgt.status,
         accessories: swapAccNote,
+        assignedToSubordinate: tgt.assignedToSubordinate || null,
+        assignedSubText: tgt.assignedSubText || null,
     });
 
     if (move) {
@@ -1753,19 +1802,20 @@ function amsOpenHistoryModal(key) {
                 <td class="mono-cell">${amsEsc(amsHistoryEmpDisplayId(h)) || "-"}</td>
                 <td>${amsEsc(h.empName) || "-"}</td>
                 <td>${amsEsc(h.empDept) || "-"}</td>
+                <td>${amsEsc(amsHistoryActualUserText(h)) || "-"}</td>
                 <td class="mono-cell">${amsEsc(h.assetIdFull || amsComputeFullId(a))}</td>
                 <td>${amsEsc(h.statusLabel)}</td>
                 <td>${amsEsc(typeof amsAccessoriesText === "function" ? amsAccessoriesText(h.accessories) : h.accessories) || "-"}</td>
             </tr>`;
         }).join("")
-        : `<tr><td colspan="9" class="empty-note" style="text-align:center;">No lifecycle events recorded yet</td></tr>`;
+        : `<tr><td colspan="10" class="empty-note" style="text-align:center;">No lifecycle events recorded yet</td></tr>`;
 
     document.getElementById("historyModalBody").innerHTML = `
         <p class="form-hint" style="margin-bottom:10px;">
             Full record from creation to end-of-life for <strong>${amsEsc(amsComputeFullId(a))}</strong> - every assign, reassign, return, transfer, and status change (${a.history.length} event${a.history.length === 1 ? "" : "s"}).
         </p>
         <div class="table-wrap"><table class="table">
-            <thead><tr><th>Date</th><th>Type</th><th>Action</th><th>Emp Code</th><th>Emp Name</th><th>Department</th><th>Mobile ID (Full)</th><th>Status</th><th>Accessories</th></tr></thead>
+            <thead><tr><th>Date</th><th>Type</th><th>Action</th><th>Emp Code</th><th>Emp Name</th><th>Department</th><th>Assign To (Subordinate / Actual User)</th><th>Mobile ID (Full)</th><th>Status</th><th>Accessories</th></tr></thead>
             <tbody>${rows}</tbody>
         </table></div>`;
     amsOpenModal("modalHistory");

@@ -82,6 +82,76 @@ BEGIN
 END
 """
 
+MOBILE_HISTORY_SOURCE = "history"
+
+
+def _base_mobile_display_id(rec):
+    """Mirror of frontend amsBaseDisplayId(): displayId, else the leading
+    letters+digits prefix of id (e.g. MOB00002 from MOB00002HODEPT)."""
+    if not isinstance(rec, dict):
+        return ""
+    display_id = rec.get("displayId")
+    if isinstance(display_id, str) and display_id.strip():
+        return display_id.strip()
+    raw_id = rec.get("id")
+    if isinstance(raw_id, str) and raw_id.strip():
+        m = re.match(r"^[A-Za-z]+\d+", raw_id.strip())
+        return m.group(0) if m else raw_id.strip()
+    return ""
+
+
+def _mobile_history_reason(note, remarks):
+    """Extract the text after 'Reason:' from a note/remarks pair (None when
+    missing or empty). Mirrors amsMobileReportReasonFromText()."""
+    raw = str(note or "").strip() or str(remarks or "").strip()
+    if not raw:
+        return None
+    m = re.search(r"Reason\s*:\s*(.*)$", raw, re.IGNORECASE)
+    val = (m.group(1) if m else raw).strip()
+    if not val or re.fullmatch(r"[-|.\s]*", val) or re.match(r"Reason\s*:", val, re.IGNORECASE):
+        return None
+    return val[:500]
+
+
+def _accessories_text(value):
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value if v)
+    return str(value) if value else ""
+
+
+def build_mobile_history_record(mobile, hist):
+    """Shape one history event the way the frontend's mobileHistory
+    collection expects (js/dummy-data.js amsMobileHistoryRecord)."""
+    mobile = mobile if isinstance(mobile, dict) else {}
+    hist = hist if isinstance(hist, dict) else {}
+    base_id = _base_mobile_display_id(mobile)
+    note = hist.get("note") or ""
+    remarks = hist.get("remarks") or ""
+    f = lambda v: str(v) if v is not None else ""
+    return {
+        "mobileId": base_id,
+        "displayId": f(mobile.get("displayId")) or base_id,
+        "amsAssetId": f(mobile.get("amsAssetId")),
+        "date": f(hist.get("date")),
+        "action": f(hist.get("action")),
+        "assignedTo": f(mobile.get("assignedTo") or hist.get("assignedTo")),
+        "empId": f(hist.get("empId")),
+        "empName": f(hist.get("empName")),
+        "empDept": f(hist.get("empDept")),
+        "assignedToSubordinate": hist.get("assignedToSubordinate") or None,
+        "assignedSubText": hist.get("assignedSubText") or None,
+        "accessories": _accessories_text(hist.get("accessories")),
+        "statusLabel": f(hist.get("statusLabel") or mobile.get("status")),
+        "assetIdFull": f(hist.get("assetIdFull") or mobile.get("id")),
+        "note": f(note),
+        "remarks": f(remarks),
+        "reason": _mobile_history_reason(note, remarks),
+        "source": MOBILE_HISTORY_SOURCE,
+        "actorUsername": "",
+        "actorRole": "",
+    }
+
+
 # ---------------------------------------------------------------------------
 # Idempotent DDL (tables, indexes and the EnsureSchemaAsync ALTER guards)
 # ---------------------------------------------------------------------------
@@ -474,6 +544,37 @@ BEGIN
         data_json      NVARCHAR(MAX) NOT NULL,
         updated_at     DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
         CONSTRAINT PK_ams_mobiles PRIMARY KEY (record_key)
+    );
+END;
+
+IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_mobile_history (
+        row_id                  BIGINT IDENTITY(1,1) NOT NULL,
+        record_key              NVARCHAR(200) NOT NULL,
+        event_date              NVARCHAR(20)  NULL,
+        action                  NVARCHAR(200) NULL,
+        mobile_id               NVARCHAR(200) NULL,
+        display_id              NVARCHAR(200) NULL,
+        ams_asset_id            NVARCHAR(200) NULL,
+        assigned_to             NVARCHAR(200) NULL,
+        emp_id                  NVARCHAR(100) NULL,
+        emp_name                NVARCHAR(300) NULL,
+        emp_dept                NVARCHAR(200) NULL,
+        assigned_to_subordinate NVARCHAR(200) NULL,
+        assigned_sub_text       NVARCHAR(300) NULL,
+        accessories             NVARCHAR(500) NULL,
+        status_after            NVARCHAR(100) NULL,
+        item_id_full            NVARCHAR(200) NULL,
+        reason                  NVARCHAR(500) NULL,
+        remarks                 NVARCHAR(1000) NULL,
+        note                    NVARCHAR(1000) NULL,
+        source                  NVARCHAR(50)  NULL,
+        actor_username          NVARCHAR(100) NULL,
+        actor_role              NVARCHAR(50)  NULL,
+        data_json               NVARCHAR(MAX) NOT NULL,
+        updated_at              DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_ams_mobile_history PRIMARY KEY (row_id)
     );
 END;
 
@@ -1160,6 +1261,13 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_consumable_log_co
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_spare_part_log_part_id' AND object_id = OBJECT_ID(N'dbo.ams_spare_part_log'))
     AND COL_LENGTH(N'dbo.ams_spare_part_log', N'part_id') IS NOT NULL
     CREATE INDEX IX_ams_spare_part_log_part_id ON dbo.ams_spare_part_log(part_id);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobile_history_mobile' AND object_id = OBJECT_ID(N'dbo.ams_mobile_history'))
+    AND COL_LENGTH(N'dbo.ams_mobile_history', N'mobile_id') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobile_history', N'event_date') IS NOT NULL
+    CREATE INDEX IX_ams_mobile_history_mobile ON dbo.ams_mobile_history(mobile_id, event_date);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobile_history_action' AND object_id = OBJECT_ID(N'dbo.ams_mobile_history'))
+    AND COL_LENGTH(N'dbo.ams_mobile_history', N'action') IS NOT NULL
+    CREATE INDEX IX_ams_mobile_history_action ON dbo.ams_mobile_history(action);
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_assignment_events_item' AND object_id = OBJECT_ID(N'dbo.ams_assignment_events'))
     AND COL_LENGTH(N'dbo.ams_assignment_events', N'item_kind') IS NOT NULL
     AND COL_LENGTH(N'dbo.ams_assignment_events', N'item_key') IS NOT NULL
@@ -1451,6 +1559,18 @@ def _build_table_defs():
         TableDef("exitRecords", "ams_exit_records", key_field="exitId", columns=[
             c("exit_id", "exitId"), c("ams_id", "amsId"), c("emp_name", "empName"),
         ]),
+        TableDef("mobileHistory", "ams_mobile_history", key_field=None, columns=[
+            c("event_date", "date"), c("action", "action"),
+            c("mobile_id", "mobileId"), c("display_id", "displayId"),
+            c("ams_asset_id", "amsAssetId"), c("assigned_to", "assignedTo"),
+            c("emp_id", "empId"), c("emp_name", "empName"), c("emp_dept", "empDept"),
+            c("assigned_to_subordinate", "assignedToSubordinate"),
+            c("assigned_sub_text", "assignedSubText"),
+            c("accessories", "accessories"), c("status_after", "statusLabel"),
+            c("item_id_full", "assetIdFull"), c("reason", "reason"),
+            c("remarks", "remarks"), c("note", "note"), c("source", "source"),
+            c("actor_username", "actorUsername"), c("actor_role", "actorRole"),
+        ]),
         TableDef("assignmentEvents", "ams_assignment_events", key_field=None, columns=[
             c("event_date", "date"), c("action", "action"),
             c("item_kind", "itemKind"), c("item_key", "itemKey"),
@@ -1544,6 +1664,7 @@ class AmsDb:
         self.repair_truncated_user_roles()
         self.migrate_legacy_collections()
         self.ensure_seed_lookups()
+        self.backfill_mobile_history()
 
     def ensure_database_exists(self):
         try:
@@ -1659,6 +1780,45 @@ class AmsDb:
                 if count > 0:
                     continue
                 self.save_collection(key, data)
+        finally:
+            conn.close()
+
+    def backfill_mobile_history(self):
+        """Populate dbo.ams_mobile_history once from history arrays already
+        stored inside dbo.ams_mobiles.data_json. Runs only while the history
+        table is empty, so a re-init never duplicates rows and every later
+        event is appended live by the API (mobileHistory collection)."""
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            existing = self.scalar(conn, "SELECT COUNT(1) FROM dbo.ams_mobile_history") or 0
+            if existing > 0:
+                return 0
+            cur = conn.cursor()
+            cur.execute("SELECT record_key, data_json FROM dbo.ams_mobiles ORDER BY row_id")
+            rows = cur.fetchall()
+            inserted = 0
+            for mobile_key, data_json in rows:
+                try:
+                    mobile = json.loads(data_json)
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(mobile, dict):
+                    continue
+                history = mobile.get("history")
+                if not isinstance(history, list):
+                    continue
+                for hist in history:
+                    if not isinstance(hist, dict):
+                        continue
+                    rec = build_mobile_history_record(mobile, hist)
+                    self._insert_row(conn, KEY_INDEX["mobileHistory"],
+                                     mobile_key or uuid.uuid4().hex, rec)
+                    inserted += 1
+            conn.commit()
+            return inserted
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 

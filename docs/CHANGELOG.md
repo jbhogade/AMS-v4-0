@@ -1,5 +1,15 @@
 # AMS-v4-0 change log
 
+## 2026-12-29 — Mobile Report + mobile history ledger + Assign To (Subordinate / Actual User)
+
+Mirrored from AMS-Test (`5e01363`, `a2158f1`, `ad26ee0`):
+
+- **Mobile Report** tab (`pages/reports.html`, `js/mobile-report.js`, `css/reports.css`, `report.mobile` registry key): Purchased / Assigned / Spare / Replaced (with + without reason) / E-scrap categories, KPI cards, search (ID / IMEI / make-model / holder / actual user / reason), category / site / date filters, sortable + column-filter table, Print, CSV and Excel export.
+- **Table `dbo.ams_mobile_history`** (append-only mobile lifecycle ledger) + `IX_ams_mobile_history_mobile(mobile_id, event_date)` and `IX_ams_mobile_history_action(action)` in `server/ams_django/ams/db.py` and `database/AMS-v4-0.sql`; collection key `mobileHistory` (`ams/access.py` Standard User+); one-time backfill of each mobile's `data_json` `history[]` on Django start and in the SQL script (`backfill_mobile_history()`, idempotent while the table is empty); client-side `amsBackfillMobileHistory()` fallback.
+- **Assign To (Subordinate / Actual User)**: `js/mobiles.js` history pushes (assign, no-old-record, replace old/new, swap, return, transfer, not-working, retired/scrapped, exit return, SIM-master issue) snapshot `assignedToSubordinate` / `assignedSubText` onto the ledger row at event time; `amsPushItemHistory` snapshots the current holder for any mobile event missing it. Mobile Report gains the sortable `Assign To (Subordinate / Actual User)` column (User Master `Name (EmpId)`, free text flagged `(Other / Not in User Master)`), holder shows `Direct -> Actual` when names differ, new KPI card + print summary line `Assigned - Other / Not in User Master`; Mobile ID Record modal + history Excel download gain the same column (`amsHistoryActualUserText`).
+- **Tests**: Django sqlite suite engine tests 30 OK (`ams/tests/test_engine.py` adds `MobileHistoryTests`); JS harnesses extended for the actual-user column/KPI. `node --check` clean.
+- **Restart the Django** server (`run-django.bat` / `python manage.py runserver`), run `database/Setup-AMS-v4-0.bat` on existing databases (or let Django create the table + backfill on start), then hard-refresh (`Ctrl+F5`). Cache-bust: `dummy-data.js?v=el4`, `reports.js?v=el4`, `mobile-report.js?v=el3`, `mobiles.js?v=anr3`.
+
 ## 2026-12-25 — Error Log (server + browser errors, Actor Role = System Log)
 
 Mirrored from AMS-Test. Per `docs/superpowers/specs/2026-12-24-error-log-design.md`:

@@ -537,7 +537,8 @@ function amsRenderAssetDistributionReport() {
 
 function amsRenderAllReports() {
     amsApplyReportTabAccess();
-    amsRenderAssetLifecycleReport();
+    if (typeof amsMobileReportInit === "function") amsMobileReportInit();
+    if (typeof amsRenderAssetLifecycleReport === "function") amsRenderAssetLifecycleReport();
     amsRenderIssueHandoverTable("issueTable", "assign", "issueSearch", "issueSite", "issueFromDate", "issueToDate", "issueDept", "issueAssetType");
     amsRenderIssueHandoverTable("handoverTable", "exit", "handoverSearch", "handoverSite", "handoverFromDate", "handoverToDate", "handoverDept", "handoverAssetType");
     amsRenderStockLogReport(AMS_DUMMY_CONSUMABLE_LOG, "Restocked", "crSite", "crFromDate", "crToDate", "crTable");
@@ -545,6 +546,7 @@ function amsRenderAllReports() {
     amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Restocked", "srSite", "srFromDate", "srToDate", "srTable");
     amsRenderStockLogReport(AMS_DUMMY_SPAREPART_LOG, "Used", "suSite", "suFromDate", "suToDate", "suTable");
     amsRenderAssetDistributionReport();
+    if (typeof amsMobileReportRefresh === "function") amsMobileReportRefresh();
 }
 
 /* Repopulate the shared dropdowns without losing what the user picked. */

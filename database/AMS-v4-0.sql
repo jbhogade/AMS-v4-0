@@ -556,6 +556,68 @@ IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
     CREATE INDEX IX_ams_mobiles_site ON dbo.ams_mobiles(current_site);
 GO
 
+/* ---- Mobile history --------------------------------------------------------- */
+IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_mobile_history (
+        row_id                  BIGINT IDENTITY(1,1) NOT NULL,
+        record_key              NVARCHAR(200) NOT NULL,
+        event_date              NVARCHAR(20)  NULL,
+        action                  NVARCHAR(200) NULL,
+        mobile_id               NVARCHAR(200) NULL,
+        display_id              NVARCHAR(200) NULL,
+        ams_asset_id            NVARCHAR(200) NULL,
+        assigned_to             NVARCHAR(200) NULL,
+        emp_id                  NVARCHAR(100) NULL,
+        emp_name                NVARCHAR(300) NULL,
+        emp_dept                NVARCHAR(200) NULL,
+        assigned_to_subordinate NVARCHAR(200) NULL,
+        assigned_sub_text       NVARCHAR(300) NULL,
+        accessories             NVARCHAR(500) NULL,
+        status_after            NVARCHAR(100) NULL,
+        item_id_full            NVARCHAR(200) NULL,
+        reason                  NVARCHAR(500) NULL,
+        remarks                 NVARCHAR(1000) NULL,
+        note                    NVARCHAR(1000) NULL,
+        source                  NVARCHAR(50)  NULL,
+        actor_username          NVARCHAR(100) NULL,
+        actor_role              NVARCHAR(50)  NULL,
+        data_json               NVARCHAR(MAX) NOT NULL,
+        updated_at              DATETIME2     NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT PK_ams_mobile_history PRIMARY KEY (row_id)
+    );
+END
+GO
+
+IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobile_history', N'mobile_id') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobile_history_mobile' AND object_id = OBJECT_ID(N'dbo.ams_mobile_history'))
+    CREATE INDEX IX_ams_mobile_history_mobile ON dbo.ams_mobile_history(mobile_id, event_date);
+GO
+IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobile_history', N'action') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobile_history_action' AND object_id = OBJECT_ID(N'dbo.ams_mobile_history'))
+    CREATE INDEX IX_ams_mobile_history_action ON dbo.ams_mobile_history(action);
+GO
+
+IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobiles', N'status') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_status' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
+    CREATE INDEX IX_ams_mobiles_status ON dbo.ams_mobiles(status);
+GO
+IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobiles', N'asset_type') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_type' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
+    CREATE INDEX IX_ams_mobiles_type ON dbo.ams_mobiles(asset_type);
+GO
+IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
+    AND COL_LENGTH(N'dbo.ams_mobiles', N'current_site') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_site' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
+    CREATE INDEX IX_ams_mobiles_site ON dbo.ams_mobiles(current_site);
+GO
+
+/* ---- Employees -------------------------------------------------------------- */
+
 /* ---- Employees -------------------------------------------------------------- */
 IF OBJECT_ID(N'dbo.ams_employees', N'U') IS NULL
 BEGIN
@@ -1783,5 +1845,82 @@ BEGIN
     INNER JOIN dbo.ams_users u ON p.record_key = u.username OR p.username = u.username
     WHERE ISNULL(p.role, N'') NOT IN (N'Standard User', N'Viewer (Read-Only)', N'Admin', N'Super Root', N'Supreme Root')
       AND u.role IN (N'Standard User', N'Viewer (Read-Only)', N'Admin', N'Super Root', N'Supreme Root');
+END
+GO
+
+/* =============================================================================
+   9) MOBILE HISTORY BACKFILL (one-time)
+   -----------------------------------------------------------------------------
+   dbo.ams_mobile_history is the append-only ledger behind Mobile Report and
+   per-mobile history. Existing databases keep each mobile's history inside
+   dbo.ams_mobiles.data_json; copy those events here once while the table is
+   empty. New events are appended by the API (mobileHistory collection).
+   =========================================================================== */
+IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NOT NULL
+   AND OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ams_mobile_history)
+   AND EXISTS (SELECT 1 FROM dbo.ams_mobiles)
+BEGIN
+    ;WITH events AS (
+        SELECT m.row_id AS mobile_row,
+               m.record_key AS mobile_key,
+               m.display_id AS mobile_display,
+               m.ams_asset_id AS mobile_asset,
+               m.data_json AS mobile_json,
+               h.hist_idx,
+               h.hist_json
+        FROM dbo.ams_mobiles m
+        CROSS APPLY OPENJSON(CASE WHEN ISJSON(m.data_json) = 1 THEN m.data_json END, '$.history')
+            WITH (hist_idx INT '$', hist_json NVARCHAR(1000) '$') h
+        WHERE ISJSON(h.hist_json) = 1
+          AND LEFT(LTRIM(h.hist_json), 1) = N'{'
+    )
+    INSERT INTO dbo.ams_mobile_history
+        (record_key, event_date, action, mobile_id, display_id, ams_asset_id,
+         assigned_to, emp_id, emp_name, emp_dept, assigned_to_subordinate,
+         assigned_sub_text, accessories, status_after, item_id_full, reason,
+         remarks, note, source, actor_username, actor_role, data_json)
+    SELECT
+        CAST(NEWID() AS NVARCHAR(200)),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.date'), N''), 20),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.action'), N''), 200),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.mobile_json, '$.displayId'), N''),
+                      NULLIF(e.mobile_display, N''),
+                      LEFT(COALESCE(JSON_VALUE(e.mobile_json, '$.id'), N''), 200)), 200),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.mobile_json, '$.displayId'), N''),
+                      e.mobile_display, N''), 200),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.mobile_json, '$.amsAssetId'), N''),
+                      e.mobile_asset, N''), 200),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.mobile_json, '$.assignedTo'), N''),
+                      JSON_VALUE(e.hist_json, '$.assignedTo'), N''), 200),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.empId'), N''), 100),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.empName'), N''), 300),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.empDept'), N''), 200),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.assignedToSubordinate'), N''), 200),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.assignedSubText'), N''), 300),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.accessories'), N''), 500),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.statusLabel'), N''),
+                      JSON_VALUE(e.mobile_json, '$.status'), N''), 100),
+        LEFT(COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.assetIdFull'), N''),
+                      JSON_VALUE(e.mobile_json, '$.id'), N''), 200),
+        LEFT(CASE
+            WHEN LTRIM(RTRIM(COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.note'), N''),
+                                      JSON_VALUE(e.hist_json, '$.remarks'), N''))) = N'' THEN NULL
+            WHEN CHARINDEX(N':', COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.note'), N''),
+                                          JSON_VALUE(e.hist_json, '$.remarks'), N'')) > 0
+                THEN NULLIF(LTRIM(SUBSTRING(
+                        COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.note'), N''),
+                                 JSON_VALUE(e.hist_json, '$.remarks'), N''),
+                        CHARINDEX(N':', COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.note'), N''),
+                                                 JSON_VALUE(e.hist_json, '$.remarks'), N'')) + 1, 500)), N'')
+            ELSE LTRIM(RTRIM(COALESCE(NULLIF(JSON_VALUE(e.hist_json, '$.note'), N''),
+                                      JSON_VALUE(e.hist_json, '$.remarks'), N'')))
+        END, 500),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.remarks'), N''), 1000),
+        LEFT(COALESCE(JSON_VALUE(e.hist_json, '$.note'), N''), 1000),
+        N'history', N'', N'',
+        e.hist_json
+    FROM events e
+    ORDER BY e.mobile_row, e.hist_idx;
 END
 GO

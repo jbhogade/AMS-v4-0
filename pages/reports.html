@@ -88,6 +88,7 @@
                     <button class="report-tab" data-report="sparePartsRestock">Spare Parts Restock</button>
                     <button class="report-tab" data-report="sparePartsUsed">Spare Parts Used</button>
                     <button class="report-tab" data-report="assetDistribution">Asset Distribution</button>
+                    <button class="report-tab" data-report="mobile">Mobile Report</button>
                 </div>
 
                 <!-- ==================== ASSET LIFECYCLE PANEL ==================== -->
@@ -299,11 +300,56 @@
                         </div>
                     </div>
                 </div>
+                <!-- ==================== MOBILE REPORT PANEL ==================== -->
+                <div class="report-panel" id="panel-mobile">
+                    <div class="mob-report-kpis" id="mobReportKpis"></div>
+                    <div class="report-filters">
+                        <div class="form-field">
+                            <label>Search</label>
+                            <input type="text" id="mobReportSearch" placeholder="Mobile ID, IMEI, make/model, holder...">
+                        </div>
+                        <div class="form-field">
+                            <label>Category</label>
+                            <select id="mobReportCategory">
+                                <option value="">All</option>
+                                <option value="Purchased">Purchased</option>
+                                <option value="Assigned">Assigned</option>
+                                <option value="Spare">Spare</option>
+                                <option value="Replaced - With Reason">Replaced - With Reason</option>
+                                <option value="Replaced - Without Reason">Replaced - Without Reason</option>
+                                <option value="E-scrap">E-scrap</option>
+                            </select>
+                        </div>
+                        <div class="form-field">
+                            <label>Site</label>
+                            <select id="mobReportSite"><option value="">All</option></select>
+                        </div>
+                        <div class="form-field">
+                            <label>From Date</label>
+                            <input type="date" id="mobReportFromDate">
+                        </div>
+                        <div class="form-field">
+                            <label>To Date</label>
+                            <input type="date" id="mobReportToDate">
+                        </div>
+                        <button class="btn btn-primary" id="btnMobReportFilter">Apply</button>
+                        <button type="button" class="btn btn-secondary btn-clear-filters" data-clear-filters="mobReportTable" title="Clear column filters">Clear filters</button>
+                        <button class="btn" id="btnMobReportPrint">Print</button>
+                        <button class="btn" id="btnMobReportCsv">Export CSV</button>
+                        <button class="btn" id="btnMobReportXls">Export Excel</button>
+                    </div>
+                    <p class="form-hint" style="margin-bottom:10px;">Purchased = every mobile in the system; Assigned = currently held (Assigned / In Repair); Spare = In Store and unassigned; Replaced = normal Replace plus "NO OLD RECORD" replacements, split by whether a reason was recorded; E-scrap = Not Working and Retired / Scrapped. Dates for old rows without a recorded date are shown as "-" and are excluded only when a From/To filter is set.</p>
+                    <div class="card">
+                        <div class="table-wrap">
+                            <table class="table" id="mobReportTable"></table>
+                        </div>
+                    </div>
+                </div>
             </div>
         </main>
     </div>
 
-    <script defer src="../js/dummy-data.js?v=el2"></script>
+    <script defer src="../js/dummy-data.js?v=el4"></script>
     <script defer src="../js/error-log.js?v=el2"></script>
     <script defer src="../js/theme.js?v=glass1"></script>
     <script defer src="../js/app.js?v=fz2"></script>
@@ -312,7 +358,8 @@
     <script defer src="../js/xlsx-helpers.js"></script>
     <script defer src="../js/print-docs.js?v=gp1"></script>
     <script defer src="../js/print-forms.js?v=gp1"></script>
-    <script defer src="../js/reports.js?v=fz3"></script>
+    <script defer src="../js/reports.js?v=el4"></script>
+    <script defer src="../js/mobile-report.js?v=el3"></script>
 </body>
 </html>
 <!--

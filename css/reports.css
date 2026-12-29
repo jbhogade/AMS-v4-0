@@ -90,6 +90,40 @@
 }
 /*-------------- End of the code ------------------------------------------------*/
 
+/*-------------- Start Code for MOBILE REPORT (KPI cards) -----------------------*/
+.mob-report-kpis {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.mob-report-kpis .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: var(--shadow);
+}
+
+.mob-report-kpis .stat-card .stat-value {
+    font-size: 26px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.1;
+}
+
+.mob-report-kpis .stat-card .stat-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 4px;
+}
+
+.mob-report-kpis .stat-card.accent-success .stat-value { color: var(--success); }
+.mob-report-kpis .stat-card.accent-warning .stat-value { color: var(--warning); }
+.mob-report-kpis .stat-card.accent-danger .stat-value { color: var(--danger); }
+/*-------------- End of the code ------------------------------------------------*/
+
 /*-------------- Start Code for REPORT APPEARANCE (header editor) --------------*/
 .report-appearance {
     display: none;
