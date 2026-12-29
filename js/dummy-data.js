@@ -278,6 +278,19 @@ function amsRefreshSessionToken() {
         method: "POST",
         headers: { "Authorization": "Bearer " + sess.token }
     }).then(async function (res) {
+        if (res.status === 403) {
+            try {
+                const j = await res.json();
+                if (j && j.code === "password_change_required") {
+                    const curSess = amsGetSession();
+                    if (!curSess || curSess.mustChangePassword !== false) {
+                        amsUpdateSession({ mustChangePassword: true });
+                        if (typeof amsShowPwGate === "function") amsShowPwGate();
+                    }
+                }
+            } catch (e) { /* ignore */ }
+            return false;
+        }
         if (!res.ok) return false;
         let body = null;
         try { body = await res.json(); } catch (e) { body = null; }
@@ -363,6 +376,37 @@ async function amsApiFetch(path, opts) {
             amsLoginRedirect();
         }
         throw new Error(msg);
+    }
+    /* Forced password change: every endpoint except me/logout answers 403 with
+       code "password_change_required". Surface that to the layout gate. */
+    if (res.status === 403) {
+        let j403 = null;
+        try { j403 = await res.json(); } catch (e) { j403 = null; }
+        if (j403 && j403.code === "password_change_required") {
+            const curSess = amsGetSession();
+            if (!curSess || curSess.mustChangePassword !== false) {
+                amsUpdateSession({ mustChangePassword: true });
+                if (typeof amsShowPwGate === "function") amsShowPwGate();
+            }
+            throw new Error(j403.error || "Password change required.");
+        }
+        if (!res.ok) {
+            const msg = (j403 && (j403.error || j403.detail || j403.title || j403.message))
+                || ("API error " + res.status);
+            const isErrorLogCall = /^\/api\/errors(?:\?|$)/.test(String(path || ""));
+            if (!isErrorLogCall && typeof amsReportError === "function") {
+                amsReportError({
+                    category: "client_api",
+                    message: "HTTP " + res.status + " on " + String(path || ""),
+                    detail: msg,
+                    endpoint: String(path || "").slice(0, 200),
+                    level: res.status >= 500 ? "error" : "warning"
+                });
+            }
+            throw new Error(msg);
+        }
+        const text403 = await res.text();
+        try { return text403 ? JSON.parse(text403) : null; } catch (e) { return text403; }
     }
     const isErrorLogCall = /^\/api\/errors(?:\?|$)/.test(String(path || ""));
     if (!res.ok) {

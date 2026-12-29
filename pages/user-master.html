@@ -33,7 +33,7 @@
     <title>User Master | Asset Management System</title>
 
     <link rel="stylesheet" href="../css/themes.css?v=glass1">
-    <link rel="stylesheet" href="../css/main.css?v=glass3">
+    <link rel="stylesheet" href="../css/main.css?v=pw2">
     <link rel="stylesheet" href="../css/master-table.css">
 </head>
 <body>
@@ -103,11 +103,11 @@
         </div>
     </div>
 
-    <script defer src="../js/dummy-data.js?v=el5"></script>
+    <script defer src="../js/dummy-data.js?v=pw2"></script>
     <script defer src="../js/error-log.js?v=el2"></script>
     <script defer src="../js/theme.js?v=glass1"></script>
     <script defer src="../js/app.js?v=fz2"></script>
-    <script defer src="../js/layout.js?v=sql2"></script>
+    <script defer src="../js/layout.js?v=pw2"></script>
     <script defer src="../js/sortable.js"></script>
     <script defer src="../js/xlsx-helpers.js"></script>
     <script defer src="../js/master-table.js?v=fz4"></script>
@@ -156,6 +156,7 @@
                 rowFilter: amsIsUserMasterRowVisible,
                 fields: [
                     { key: "username",       label: "Username",         required: true },
+                    { key: "displayName",    label: "Full Name",        required: true, maxLength: 200 },
                     { key: "linkedEmployee", label: "Linked Employee",  type: "select",
                         optionsFrom: () => [
                             { value: "", label: "None (service/admin account)" },
@@ -218,8 +219,12 @@
                     if (!(values.site || "").trim()) {
                         throw new Error("Site is required.");
                     }
+                    if (!(values.displayName || "").trim()) {
+                        throw new Error("Full Name is required.");
+                    }
                     const payload = {
                         role: values.role,
+                        displayName: (values.displayName || "").trim(),
                         linkedEmployee: values.linkedEmployee || null,
                         email: values.email || null,
                         remarks: values.remarks || null,

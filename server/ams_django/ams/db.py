@@ -173,7 +173,19 @@ BEGIN
         address         NVARCHAR(500)  NULL,
         dob             NVARCHAR(20)   NULL,
         gender          NVARCHAR(20)   NULL,
-        token_version   INT            NOT NULL DEFAULT 0
+        token_version   INT            NOT NULL DEFAULT 0,
+        must_change_password BIT       NOT NULL DEFAULT 0
+    );
+END;
+
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_password_history (
+        id             INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        username       NVARCHAR(100)  NOT NULL,
+        password_hash  NVARCHAR(256)  NOT NULL,
+        password_salt  NVARCHAR(100)  NOT NULL,
+        set_at         DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
     );
 END;
 
@@ -841,6 +853,34 @@ IF COL_LENGTH(N'dbo.ams_users', N'gender') IS NULL
     ALTER TABLE dbo.ams_users ADD gender NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.ams_users', N'token_version') IS NULL
     ALTER TABLE dbo.ams_users ADD token_version INT NOT NULL DEFAULT 0;
+IF COL_LENGTH(N'dbo.ams_users', N'must_change_password') IS NULL
+BEGIN
+    ALTER TABLE dbo.ams_users ADD must_change_password BIT NOT NULL DEFAULT 0;
+    /* Dynamic SQL so the column added above is visible to the compiler:
+       T-SQL resolves column names for the whole batch before running it. */
+    EXEC(N'UPDATE dbo.ams_users
+           SET must_change_password = 1
+           WHERE username NOT IN (N''operator.sys'', N''testadmin'', N''admin'');');
+END;
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_password_history (
+        id             INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        username       NVARCHAR(100)  NOT NULL,
+        password_hash  NVARCHAR(256)  NOT NULL,
+        password_salt  NVARCHAR(100)  NOT NULL,
+        set_at         DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END;
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM dbo.ams_password_history)
+    AND OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
+BEGIN
+    INSERT INTO dbo.ams_password_history (username, password_hash, password_salt)
+    SELECT username, password_hash, password_salt
+    FROM dbo.ams_users
+    WHERE password_hash IS NOT NULL AND password_salt IS NOT NULL;
+END;
 IF OBJECT_ID(N'dbo.ams_user_profiles', N'U') IS NOT NULL
     AND COL_LENGTH(N'dbo.ams_user_profiles', N'email') IS NULL
     ALTER TABLE dbo.ams_user_profiles ADD email NVARCHAR(200) NULL;
@@ -1293,6 +1333,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_user_sessions_exp
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_user_sessions_active' AND object_id = OBJECT_ID(N'dbo.ams_user_sessions'))
     AND OBJECT_ID(N'dbo.ams_user_sessions', N'U') IS NOT NULL
     CREATE INDEX IX_ams_user_sessions_active ON dbo.ams_user_sessions(username, revoked_at, expires_at);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_password_history_username_id' AND object_id = OBJECT_ID(N'dbo.ams_password_history'))
+    AND OBJECT_ID(N'dbo.ams_password_history', N'U') IS NOT NULL
+    CREATE INDEX IX_ams_password_history_username_id ON dbo.ams_password_history(username, id DESC);
 """
 
 SEED_USERS = [
@@ -1725,16 +1768,17 @@ class AmsDb:
                 if existing_hash is not None:
                     self.exec(
                         conn,
-                        "UPDATE dbo.ams_users SET password_hash = ?, password_salt = ?, role = ?, active = 1 WHERE username = ?",
+                        "UPDATE dbo.ams_users SET password_hash = ?, password_salt = ?, role = ?, active = 1, must_change_password = 0 WHERE username = ?",
                         [digest, salt, seed["role"], seed["username"]],
                     )
                 else:
                     self.exec(
                         conn,
-                        "INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name) "
-                        "VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?);",
+                        "INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name, must_change_password) "
+                        "VALUES (?, ?, ?, ?, NULL, ?, ?, 1, ?, 0);",
                         [seed["username"], digest, salt, seed["role"], seed["email"], seed["remarks"], seed["display_name"]],
                     )
+                    self.record_password_history(conn, seed["username"], digest, salt)
         finally:
             conn.close()
 
@@ -1989,7 +2033,7 @@ class AmsDb:
     # ---- users / login -------------------------------------------------------
     _USER_COLUMNS = (
         "username, password_hash, password_salt, role, linked_employee, email, remarks, active, "
-        "display_name, contact_no, address, dob, gender, token_version"
+        "display_name, contact_no, address, dob, gender, token_version, must_change_password"
     )
 
     def get_user_preferences(self, username):
@@ -2054,6 +2098,7 @@ class AmsDb:
             "dob": row[11],
             "gender": row[12],
             "token_version": int(row[13] or 0) if len(row) > 13 else 0,
+            "must_change_password": bool(row[14]) if len(row) > 14 and row[14] is not None else False,
         }
 
     def find_user(self, username):
@@ -2078,22 +2123,63 @@ class AmsDb:
     def verify_password(self, user, password):
         return crypto.verify_password(password, user["password_salt"], user["password_hash"])
 
-    def create_user(self, username, password, role, linked_employee, email, remarks, active):
+    def record_password_history(self, conn, username, digest, salt, keep=3):
+        """Append a password hash and keep only the latest `keep` entries."""
+        self.execute(
+            conn,
+            "INSERT INTO dbo.ams_password_history (username, password_hash, password_salt) "
+            "VALUES (?, ?, ?);",
+            [username, digest, salt],
+        )
+        self.execute(
+            conn,
+            "DELETE FROM dbo.ams_password_history "
+            "WHERE username = ? AND id NOT IN ("
+            "SELECT TOP (?) id FROM dbo.ams_password_history "
+            "WHERE username = ? ORDER BY id DESC);",
+            [username, int(keep), username],
+        )
+
+    def password_history(self, username):
+        """Most recent stored password entries for a username (newest first)."""
+        conn = pyodbc.connect(self.conn_string)
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT TOP (3) password_hash, password_salt FROM dbo.ams_password_history "
+                "WHERE username = ? ORDER BY id DESC;",
+                [username],
+            )
+            return [
+                {"password_hash": row[0], "password_salt": row[1]}
+                for row in cur.fetchall()
+            ]
+        finally:
+            conn.close()
+
+    def create_user(self, username, password, role, linked_employee, email, remarks, active,
+                    must_change_password=True):
         salt = crypto.new_salt()
         digest = crypto.hash_password(password, salt)
         conn = pyodbc.connect(self.conn_string)
         try:
-            self.exec(
+            self.execute(
                 conn,
-                "INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
-                [username, digest, salt, role, linked_employee, email, remarks, bool(active), linked_employee],
+                "INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name, must_change_password) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                [username, digest, salt, role, linked_employee, email, remarks, bool(active), linked_employee,
+                 bool(must_change_password)],
             )
+            self.record_password_history(conn, username, digest, salt)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
     def update_user(self, username, new_password, role, linked_employee, email, remarks, active,
-                    display_name, contact_no, address, dob, gender):
+                    display_name, contact_no, address, dob, gender, must_change_password=None):
         # Omit role / linked_employee / active when the caller did not send a
         # value. The previous ISNULL(?, col) form truncated "Supreme Root" to
         # "S" because a NULL NVARCHAR parameter is inferred as NVARCHAR(1).
@@ -2122,33 +2208,43 @@ class AmsDb:
         params.append(dob)
         sets.append("gender = ?")
         params.append(gender)
+        if must_change_password is not None:
+            sets.append("must_change_password = ?")
+            params.append(bool(must_change_password))
+        new_hash = None
+        new_salt = None
         if new_password:
-            salt = crypto.new_salt()
-            digest = crypto.hash_password(new_password, salt)
+            new_salt = crypto.new_salt()
+            new_hash = crypto.hash_password(new_password, new_salt)
             sets.append("password_hash = ?")
             sets.append("password_salt = ?")
             sets.append("token_version = ISNULL(token_version, 0) + 1")
-            params.extend([digest, salt])
+            params.extend([new_hash, new_salt])
         params.append(username)
         conn = pyodbc.connect(self.conn_string)
         try:
-            self.exec(
-                conn,
+            cur = conn.cursor()
+            cur.execute(
                 f"UPDATE dbo.ams_users SET {', '.join(sets)} WHERE username = ?;",
                 params,
             )
+            if new_password:
+                self.record_password_history(conn, username, new_hash, new_salt)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
     def delete_user(self, username):
         conn = pyodbc.connect(self.conn_string)
         try:
-            self.exec(conn, "DELETE FROM dbo.ams_users WHERE username = ?;", [username])
-            self.exec(
-                conn,
-                "DELETE FROM dbo.ams_user_sessions WHERE username = ?;",
-                [username],
-            )
+            cur = conn.cursor()
+            cur.execute("DELETE FROM dbo.ams_users WHERE username = ?;", [username])
+            cur.execute("DELETE FROM dbo.ams_user_sessions WHERE username = ?;", [username])
+            cur.execute("DELETE FROM dbo.ams_password_history WHERE username = ?;", [username])
+            conn.commit()
         finally:
             conn.close()
 

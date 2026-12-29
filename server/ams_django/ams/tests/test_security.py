@@ -171,10 +171,12 @@ class PreferenceValidationTests(unittest.TestCase):
             "site": None,
             "remarks": None,
         }
+        user["must_change_password"] = True
         profile = profile_dict(user, {"theme": "copper", "sidebarPinned": True})
         self.assertEqual(profile["theme"], "copper")
         self.assertTrue(profile["sidebarPinned"])
         self.assertEqual(profile["name"], "alice")
+        self.assertTrue(profile["mustChangePassword"])
 
     def test_profile_dict_defaults_preferences(self):
         from ams.views import profile_dict
@@ -194,3 +196,148 @@ class PreferenceValidationTests(unittest.TestCase):
         profile = profile_dict(user)
         self.assertEqual(profile["theme"], "obsidian")
         self.assertFalse(profile["sidebarPinned"])
+        self.assertFalse(profile["mustChangePassword"])
+
+class PasswordReuseTests(unittest.TestCase):
+    SALT = "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+
+    def setUp(self):
+        self.hash_a = crypto.hash_password("Passw0rd!", self.SALT)
+        self.hash_b = crypto.hash_password("Other#Pass1", self.SALT)
+        self.hash_c = crypto.hash_password("Third@Pass2", self.SALT)
+
+    def test_rejects_current_password(self):
+        self.assertTrue(passwords.is_reused("Passw0rd!", self.hash_a, self.SALT, []))
+
+    def test_rejects_history_entry(self):
+        history = [{"password_hash": self.hash_b, "password_salt": self.SALT}]
+        self.assertTrue(passwords.is_reused("Other#Pass1", self.hash_a, self.SALT, history))
+
+    def test_allows_unused_password(self):
+        history = [{"password_hash": self.hash_b, "password_salt": self.SALT},
+                   {"password_hash": self.hash_c, "password_salt": self.SALT}]
+        self.assertFalse(passwords.is_reused("Brand#New3", self.hash_a, self.SALT, history))
+
+    def test_empty_history_still_blocks_current(self):
+        self.assertTrue(passwords.is_reused("Passw0rd!", self.hash_a, self.SALT, []))
+        self.assertFalse(passwords.is_reused("Brand#New3", self.hash_a, self.SALT, []))
+
+    def test_legacy_pbkdf2_history_entry(self):
+        legacy = crypto._hash_pbkdf2("Legacy@123", self.SALT)
+        history = [{"password_hash": legacy, "password_salt": self.SALT}]
+        self.assertTrue(passwords.is_reused("Legacy@123", self.hash_a, self.SALT, history))
+        self.assertFalse(passwords.is_reused("Brand#New3", self.hash_a, self.SALT, history))
+
+    def test_skips_malformed_history_rows(self):
+        history = [
+            {"password_hash": "not-a-hash", "password_salt": "not-hex"},
+            {"password_hash": None, "password_salt": None},
+            ("", ""),
+            object(),
+        ]
+        self.assertFalse(passwords.is_reused("Brand#New3", self.hash_a, self.SALT, history))
+
+    def test_reuse_message_constant(self):
+        self.assertEqual(
+            passwords.REUSE_MESSAGE,
+            "New password cannot be the same as one of the last 3 passwords.",
+        )
+
+
+class PasswordChangeGateTests(unittest.TestCase):
+    """require_auth blocks every endpoint except me/logout while flagged."""
+
+    def setUp(self):
+        import django
+        from django.conf import settings as dj_settings
+        if not dj_settings.configured:
+            dj_settings.configure(
+                DEFAULT_CHARSET="utf-8",
+                JWT_KEY="test-signing-key",
+                JWT_ISSUER="AMS-API",
+                JWT_AUDIENCE="AMS-App",
+                JWT_EXPIRY_MINUTES=480,
+            )
+            django.setup()
+        from ams import views
+        self.views = views
+        self.user = {
+            "username": "flagged",
+            "password_hash": "$argon2id$v=19$m=65536,t=3,p=2$abc$def",
+            "password_salt": "ab",
+            "role": "Standard User",
+            "linked_employee": None,
+            "email": None,
+            "remarks": None,
+            "active": True,
+            "display_name": "Flagged User",
+            "contact_no": None,
+            "address": None,
+            "dob": None,
+            "gender": None,
+            "site": None,
+            "token_version": 0,
+            "must_change_password": True,
+        }
+        self.token = crypto.create_token("flagged", "Standard User", "Flagged User", CONFIG)
+
+    def _request(self, path, method="GET", body=b"{}"):
+        headers = {"Authorization": "Bearer " + self.token}
+        return SimpleNamespace(
+            headers=headers, path=path, method=method, body=body,
+            META={"REMOTE_ADDR": "127.0.0.1"},
+        )
+
+    def _call(self, path, method="GET", body=b"{}"):
+        user_row = self.user
+
+        class FakeDb:
+            def find_user(self, username):
+                return user_row
+
+            def is_session_valid(self, jti):
+                return True
+
+        views = self.views
+        views.get_db = lambda: FakeDb()
+
+        @views.require_auth
+        def endpoint(request):
+            return "reached"
+
+        response = endpoint(self._request(path, method, body))
+        if response == "reached":
+            return "reached"
+        return response
+
+    def test_blocks_business_endpoints(self):
+        response = self._call("/api/collections", "GET")
+        self.assertNotEqual(response, "reached")
+        self.assertEqual(response.status_code, 403)
+        self.assertIn(b"password_change_required", response.content)
+
+    def test_allows_me_get(self):
+        response = self._call("/api/auth/me", "GET")
+        self.assertEqual(response, "reached")
+
+    def test_allows_me_put_with_new_password(self):
+        response = self._call("/api/auth/me", "PUT", b'{"newPassword":"Xx1!aaaa"}')
+        self.assertEqual(response, "reached")
+
+    def test_blocks_me_put_without_new_password(self):
+        response = self._call("/api/auth/me", "PUT", b'{"displayName":"X"}')
+        self.assertEqual(response.status_code, 403)
+        self.assertIn(b"password_change_required", response.content)
+
+    def test_allows_logout(self):
+        response = self._call("/api/auth/logout", "POST")
+        self.assertEqual(response, "reached")
+
+    def test_blocks_refresh(self):
+        response = self._call("/api/auth/refresh", "POST")
+        self.assertEqual(response.status_code, 403)
+
+    def test_unflagged_user_passes(self):
+        self.user["must_change_password"] = False
+        self.assertEqual(self._call("/api/collections", "GET"), "reached")
+

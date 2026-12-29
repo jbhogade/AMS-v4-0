@@ -92,7 +92,8 @@
                 gender: result.gender,
                 site: result.site,
                 theme: result.theme,
-                sidebarPinned: result.sidebarPinned
+                sidebarPinned: result.sidebarPinned,
+                mustChangePassword: !!result.mustChangePassword
             });
             /* A fresh login should start from the account's real role, not a
                stale role-simulator override left over from earlier testing. */

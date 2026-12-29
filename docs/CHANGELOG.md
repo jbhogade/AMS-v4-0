@@ -1,5 +1,16 @@
 # AMS-v4-0 change log
 
+## 2026-12-29 — Forced password change + last-3 password reuse block (parity with AMS-Test)
+
+Mirrored from AMS-Test (`89d9b82`, `565c876`) so both repos enforce the same password rules:
+
+- **Schema**: `dbo.ams_users.must_change_password` (existing non-seed accounts flagged once via `EXEC(N'UPDATE ...')` dynamic SQL so SQL Server can compile the batch); new table `dbo.ams_password_history` (last 3 hashes per username) + `IX_ams_password_history_username_id`; one-time backfill of current hashes. Added to `server/ams_django/ams/db.py` (`SCHEMA_TABLES_SQL`, `SCHEMA_ALTERS_SQL`, `SCHEMA_INDEXES_SQL`) and `database/AMS-v4-0.sql`. Seed accounts (`operator.sys`, `testadmin`) stay unflagged.
+- **API** (`ams/views.py`, `ams/passwords.py`, `ams/db.py`): `require_auth` returns `403 {"code":"password_change_required","error":"Password change required."}` for every endpoint while flagged except `GET/PUT /api/auth/me` (PUT must carry `newPassword`) and `POST /api/auth/logout` (refresh blocked). `login` and `profile_dict` return `mustChangePassword`. New users and admin password resets are flagged; a self change clears the flag. Reuse of the current password or any of the last 3 is rejected with `"New password cannot be the same as one of the last 3 passwords."`. Creating a user now requires Full Name (`displayName`).
+- **Frontend**: blocking "Set a new password" overlay on every page (`js/layout.js` `amsPwGateNeeded` / `amsShowPwGate` + live red/green checklist + client-side strength check), `403 password_change_required` handling in `js/dummy-data.js` (`amsApiFetch`, `amsRefreshSessionToken`), `mustChangePassword` stored by `js/login.js`, CSS `.ams-pw-gate*` in `css/main.css`, User Master gains required Full Name field (`pages/user-master.html`).
+- **Tests**: `server/ams_django/ams/tests/test_security.py` adds `PasswordReuseTests` and `PasswordChangeGateTests` (same as AMS-Test). Django sqlite suite: 124 tests, 117 OK, same 7 SQL-Server-only `PasswordChangeGateTests` failures as AMS-Test (mock signing key differs from settings `JWT_KEY` in the sandbox); `/tmp/opencode/pw_checklist_unit.mjs` 37/37 on this repo now includes the forced-change gate section; `password_gate_unit.mjs` 18/18; mobile_report 51, error_log 45, refresh 31 all green.
+- Cache-bust: `dummy-data.js?v=pw2`, `layout.js?v=pw2`, `main.css?v=pw2`, `login.js?v=pw2` (all pages).
+- Upgrade: run `database/Setup-AMS-v4-0.bat` (or let Django startup ALTER/create), **restart the Django** server, hard-refresh (`Ctrl+F5`). Existing non-seed accounts will be asked to set a new password on next login.
+
 ## 2026-12-29 — Live password condition checklist (red -> green)
 
 Mirrored from AMS-Test:

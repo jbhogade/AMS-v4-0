@@ -80,9 +80,57 @@ BEGIN
         contact_no      NVARCHAR(50)   NULL,
         address         NVARCHAR(500)  NULL,
         dob             NVARCHAR(20)   NULL,
-        gender          NVARCHAR(20)   NULL
+        gender          NVARCHAR(20)   NULL,
+        token_version   INT            NOT NULL DEFAULT 0,
+        must_change_password BIT       NOT NULL DEFAULT 0
     );
 END
+GO
+
+/* Password reuse history (last 3 per username) - see passwords.is_reused. */
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ams_password_history (
+        id             INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        username       NVARCHAR(100)  NOT NULL,
+        password_hash  NVARCHAR(256)  NOT NULL,
+        password_salt  NVARCHAR(100)  NOT NULL,
+        set_at         DATETIME2      NOT NULL DEFAULT SYSUTCDATETIME()
+    );
+END
+GO
+
+/* =============================================================================
+   2b) USERS  MIGRATION  (token_version + must_change_password + history)
+   =========================================================================== */
+IF OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.ams_users', N'token_version') IS NULL
+   ALTER TABLE dbo.ams_users ADD token_version INT NOT NULL DEFAULT 0;
+GO
+IF OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.ams_users', N'must_change_password') IS NULL
+BEGIN
+    ALTER TABLE dbo.ams_users ADD must_change_password BIT NOT NULL DEFAULT 0;
+    /* Dynamic SQL so the column added above is visible to the compiler:
+       T-SQL resolves column names for the whole batch before running it. */
+    EXEC(N'UPDATE dbo.ams_users
+           SET must_change_password = 1
+           WHERE username NOT IN (N''operator.sys'', N''testadmin'', N''admin'');');
+END
+GO
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ams_password_history)
+   AND OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
+BEGIN
+    INSERT INTO dbo.ams_password_history (username, password_hash, password_salt)
+    SELECT username, password_hash, password_salt
+    FROM dbo.ams_users
+    WHERE password_hash IS NOT NULL AND password_salt IS NOT NULL;
+END
+GO
+IF OBJECT_ID(N'dbo.ams_password_history', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_password_history_username_id' AND object_id = OBJECT_ID(N'dbo.ams_password_history'))
+   CREATE INDEX IX_ams_password_history_username_id ON dbo.ams_password_history(username, id DESC);
 GO
 
 /* =============================================================================
@@ -1782,15 +1830,15 @@ GO
    =========================================================================== */
 IF NOT EXISTS (SELECT 1 FROM dbo.ams_users WHERE username = N'operator.sys')
 BEGIN
-    INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name)
-    VALUES (N'operator.sys', N'<hash-set-by-api>', N'<salt-set-by-api>', N'Supreme Root', NULL, N'operator.sys@ams.local', N'Portal account (looks like a low-level operator login, but holds Supreme Root rights).', 1, N'Operator');
+    INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name, must_change_password)
+    VALUES (N'operator.sys', N'<hash-set-by-api>', N'<salt-set-by-api>', N'Supreme Root', NULL, N'operator.sys@ams.local', N'Portal account (looks like a low-level operator login, but holds Supreme Root rights).', 1, N'Operator', 0);
 END
 GO
 
 IF NOT EXISTS (SELECT 1 FROM dbo.ams_users WHERE username = N'testadmin')
 BEGIN
-    INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name)
-    VALUES (N'testadmin', N'<hash-set-by-api>', N'<salt-set-by-api>', N'Super Root', NULL, N'testadmin@ams.local', N'Super Root account for creating other users (cannot create Supreme Root).', 1, N'Test Admin');
+    INSERT INTO dbo.ams_users (username, password_hash, password_salt, role, linked_employee, email, remarks, active, display_name, must_change_password)
+    VALUES (N'testadmin', N'<hash-set-by-api>', N'<salt-set-by-api>', N'Super Root', NULL, N'testadmin@ams.local', N'Super Root account for creating other users (cannot create Supreme Root).', 1, N'Test Admin', 0);
 END
 GO
 

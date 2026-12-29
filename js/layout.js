@@ -334,6 +334,94 @@ function amsRequireSession() {
     return false;
 }
 
+/* ---- Forced password change barrier ---------------------------------------
+   When the account is flagged mustChangePassword (new account or admin reset)
+   the API refuses every endpoint except GET/PUT /api/auth/me and logout. This
+   renders a blocking "Set a new password" overlay on every page until the
+   owner sets a new password. The reuse/strength errors come from the API. */
+function amsPwGateNeeded() {
+    const session = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    return !!(session && session.token && session.mustChangePassword);
+}
+
+function amsPwGateRemove() {
+    const el = document.getElementById("ams-pw-gate");
+    if (el) el.parentNode.removeChild(el);
+}
+
+function amsShowPwGate() {
+    if (document.getElementById("ams-pw-gate")) return;
+    const session = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    const who = (session && (session.displayName || session.name || session.username)) || "";
+    const gate = document.createElement("div");
+    gate.id = "ams-pw-gate";
+    gate.className = "ams-pw-gate";
+    gate.setAttribute("role", "dialog");
+    gate.setAttribute("aria-modal", "true");
+    gate.innerHTML = `
+        <div class="ams-pw-gate-card">
+            <h2>Set a new password</h2>
+            <p>${who ? "Signed in as <strong>" + escapeHtml(who) + "</strong>. " : ""}Your password was set by an administrator or is a first-time password. Choose a new password only you know to continue.</p>
+            <div class="field">
+                <label for="ams-pw-gate-current">Current Password</label>
+                <input type="password" id="ams-pw-gate-current" class="input" autocomplete="current-password">
+            </div>
+            <div class="field">
+                <label for="ams-pw-gate-new">New Password</label>
+                <input type="password" id="ams-pw-gate-new" class="input" autocomplete="new-password">
+            </div>
+            <div class="field">
+                <label for="ams-pw-gate-confirm">Confirm New Password</label>
+                <input type="password" id="ams-pw-gate-confirm" class="input" autocomplete="new-password">
+            </div>
+            ${typeof amsPasswordChecklistHtml === "function" ? amsPasswordChecklistHtml("ams-pw-gate-rules") : ""}
+            <p class="form-hint" style="margin:-4px 0 10px;">It cannot match your current password or one of your last 3 passwords.</p>
+            <div class="ams-pw-gate-error" id="ams-pw-gate-error"></div>
+            <div class="ams-pw-gate-actions">
+                <button type="button" class="btn" id="ams-pw-gate-logout">Sign Out</button>
+                <button type="button" class="btn btn-primary" id="ams-pw-gate-save">Set New Password</button>
+            </div>
+        </div>`;
+    document.body.appendChild(gate);
+
+    const errEl = document.getElementById("ams-pw-gate-error");
+    const saveBtn = document.getElementById("ams-pw-gate-save");
+    const setErr = (msg) => { if (errEl) errEl.textContent = msg || ""; };
+
+    if (typeof amsPasswordChecklistBind === "function") amsPasswordChecklistBind("ams-pw-gate-new", "ams-pw-gate-rules", "ams-pw-gate-confirm");
+
+    document.getElementById("ams-pw-gate-logout").addEventListener("click", function () {
+        if (typeof amsLogout === "function") amsLogout();
+    });
+
+    saveBtn.addEventListener("click", async function () {
+        const current = (document.getElementById("ams-pw-gate-current").value || "");
+        const fresh = (document.getElementById("ams-pw-gate-new").value || "");
+        const confirm = (document.getElementById("ams-pw-gate-confirm").value || "");
+        setErr("");
+        if (!current || !fresh) { setErr("Current and new passwords are required."); return; }
+        if (typeof amsIsValidPassword === "function" && !amsIsValidPassword(fresh)) { setErr(AMS_PW_MESSAGE); return; }
+        if (fresh !== confirm) { setErr("New password and confirmation do not match."); return; }
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Saving...";
+        try {
+            const res = await amsApiFetch("/api/auth/me", {
+                method: "PUT",
+                body: { currentPassword: current, newPassword: fresh }
+            });
+            const patch = { mustChangePassword: false };
+            if (res && res.token) patch.token = res.token;
+            amsUpdateSession(patch);
+            amsPwGateRemove();
+            window.location.reload();
+        } catch (e) {
+            setErr((e && e.message) ? e.message : "Password change failed.");
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Set New Password";
+        }
+    });
+}
+
 /* ---- Initialise the whole layout ------------------------------------------- */
 function amsLayoutRedirectIfDenied(currentPage) {
     if (!currentPage || currentPage === "login" || currentPage === "profile") return;
@@ -380,6 +468,13 @@ function initLayout(currentPage) {
     if (typeof amsApplyPortalPrefs === "function") amsApplyPortalPrefs();
     if (typeof amsLoadUserPreferences === "function") amsLoadUserPreferences();
 
+    /* Forced password change: block the portal until the account owner picks a
+       new password (first login / admin reset). The API enforces this too. */
+    if (amsPwGateNeeded()) {
+        amsShowPwGate();
+        return;
+    }
+
     /* Ensure the sidebar overlay div exists once */
     if (!document.getElementById("sidebar-overlay")) {
         const overlay = document.createElement("div");
@@ -406,6 +501,7 @@ function initLayout(currentPage) {
             amsLayoutSetDataBanner(null);
             if (typeof amsYieldToBrowser === "function") await amsYieldToBrowser();
             if (typeof amsEnsureSessionUserProfile === "function") amsEnsureSessionUserProfile();
+            if (amsPwGateNeeded()) { amsShowPwGate(); return; }
             if (typeof amsApplyPortalPrefs === "function") amsApplyPortalPrefs();
             amsLayoutRedirectIfDenied(currentPage);
             renderSidebar(currentPage);
@@ -413,6 +509,9 @@ function initLayout(currentPage) {
             if (typeof amsApplyViewOnlyChrome === "function") amsApplyViewOnlyChrome();
         }).catch(err => {
             const msg = (err && err.message) ? err.message : "Could not load AMS data.";
+            /* While a password change is required the API refuses data loads;
+               keep showing the blocking overlay instead of a retry banner. */
+            if (amsPwGateNeeded()) { amsShowPwGate(); return; }
             amsLayoutSetDataBanner("danger", msg + " Retrying...");
             setTimeout(() => {
                 if (typeof amsDbEnsureLoaded === "function") {

@@ -177,6 +177,29 @@ def require_auth(view):
             return JsonResponse({"error": "Unauthorized."}, status=401)
         request.user = user
         request.db = db
+        if user.get("must_change_password"):
+            path = getattr(request, "path", "") or ""
+            method = (request.method or "").upper()
+            allowed = False
+            if path == "/api/auth/me":
+                if method == "GET":
+                    allowed = True
+                elif method == "PUT":
+                    try:
+                        body = json.loads(getattr(request, "body", b"") or b"{}")
+                    except ValueError:
+                        body = {}
+                    allowed = isinstance(body, dict) and bool(body.get("newPassword"))
+            elif path == "/api/auth/logout" and method == "POST":
+                allowed = True
+            if not allowed:
+                return JsonResponse(
+                    {
+                        "code": "password_change_required",
+                        "error": "Password change required.",
+                    },
+                    status=403,
+                )
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -199,6 +222,7 @@ def profile_dict(user, preferences=None):
         "remarks": user["remarks"],
         "theme": prefs.get("theme", DEFAULT_THEME),
         "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
+        "mustChangePassword": bool(user.get("must_change_password")),
     }
 
 
@@ -328,6 +352,7 @@ def login(request):
         "gender": user["gender"],
         "theme": prefs.get("theme", DEFAULT_THEME),
         "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
+        "mustChangePassword": bool(user.get("must_change_password")),
     })
 
 
@@ -413,6 +438,14 @@ def me(request):
             return JsonResponse({"error": "Current password is incorrect."}, status=400)
         if not passwords.is_valid(new_password):
             return JsonResponse({"error": passwords.MESSAGE}, status=400)
+        try:
+            history = db.password_history(user["username"])
+        except pyodbc.Error as ex:
+            return _db_error(ex, request)
+        if passwords.is_reused(
+            new_password, user["password_hash"], user["password_salt"], history
+        ):
+            return JsonResponse({"error": passwords.REUSE_MESSAGE}, status=400)
 
     email = body.get("email")
     if email is None or not str(email).strip():
@@ -420,20 +453,27 @@ def me(request):
     else:
         email = str(email).strip()
 
-    db.update_user(
-        username=request.username,
-        new_password=new_password or None,
-        role=None,
-        linked_employee=user["linked_employee"],
-        email=email,
-        remarks=user["remarks"],
-        active=None,
-        display_name=body.get("displayName") if body.get("displayName") is not None else None,
-        contact_no=body.get("contactNo"),
-        address=body.get("address"),
-        dob=body.get("dob"),
-        gender=body.get("gender"),
-    )
+    def _kept(key, current):
+        return body.get(key) if key in body else current
+
+    try:
+        db.update_user(
+            username=request.username,
+            new_password=new_password or None,
+            role=None,
+            linked_employee=user["linked_employee"],
+            email=email,
+            remarks=user["remarks"],
+            active=None,
+            display_name=_kept("displayName", user.get("display_name")),
+            contact_no=_kept("contactNo", user.get("contact_no")),
+            address=_kept("address", user.get("address")),
+            dob=_kept("dob", user.get("dob")),
+            gender=_kept("gender", user.get("gender")),
+            must_change_password=False if new_password else None,
+        )
+    except pyodbc.Error as ex:
+        return _db_error(ex, request)
     updated = db.find_user(request.username) or user
     try:
         prefs = db.get_user_preferences(updated["username"])
@@ -550,6 +590,9 @@ def users(request):
     username = (body.get("username") or "").strip()
     if not username or not str(body.get("password") or "").strip():
         return JsonResponse({"error": "Username and password are required."}, status=400)
+    display_name = str(body.get("displayName") or "").strip()
+    if not display_name:
+        return JsonResponse({"error": "Full Name is required."}, status=400)
     if not passwords.is_valid(str(body.get("password") or "")):
         return JsonResponse({"error": passwords.MESSAGE}, status=400)
 
@@ -565,6 +608,7 @@ def users(request):
             email=body.get("email"),
             remarks=body.get("remarks"),
             active=body.get("active", True),
+            must_change_password=True,
         )
         db.log_security_event(
             "user_create", username, request.username, f"role={role}", _client_ip(request)
@@ -594,6 +638,15 @@ def user_detail(request, username):
         new_password = body.get("password") or None
         if new_password and not passwords.is_valid(str(new_password)):
             return JsonResponse({"error": passwords.MESSAGE}, status=400)
+        if new_password:
+            try:
+                history = db.password_history(username)
+            except pyodbc.Error as ex:
+                return _db_error(ex, request)
+            if passwords.is_reused(
+                new_password, user["password_hash"], user["password_salt"], history
+            ):
+                return JsonResponse({"error": passwords.REUSE_MESSAGE}, status=400)
         role = body.get("role")
         if (user["role"] == "Supreme Root" or role == "Supreme Root") and request.role != "Supreme Root":
             return HttpResponse(status=403)
@@ -608,11 +661,12 @@ def user_detail(request, username):
                 email=body.get("email"),
                 remarks=body.get("remarks"),
                 active=body.get("active"),
-                display_name=body.get("displayName"),
-                contact_no=body.get("contactNo"),
-                address=body.get("address"),
-                dob=body.get("dob"),
-                gender=body.get("gender"),
+                display_name=body.get("displayName") if "displayName" in body else user.get("display_name"),
+                contact_no=body.get("contactNo") if "contactNo" in body else user.get("contact_no"),
+                address=body.get("address") if "address" in body else user.get("address"),
+                dob=body.get("dob") if "dob" in body else user.get("dob"),
+                gender=body.get("gender") if "gender" in body else user.get("gender"),
+                must_change_password=True if new_password else None,
             )
             db.log_security_event(
                 "user_update", username, request.username, None, _client_ip(request)
