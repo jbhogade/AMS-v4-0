@@ -392,7 +392,8 @@ function amsMtBuildFormFields() {
                 </div>`
                 : selectHtml;
         } else if (f.type === "password") {
-            control = `<input type="password" id="mt-${f.key}" autocomplete="new-password" placeholder="${f.editOnly ? "Leave blank to keep current password" : ""}">`;
+            control = `<input type="password" id="mt-${f.key}" autocomplete="new-password" placeholder="${f.editOnly ? "Leave blank to keep current password" : ""}">`
+                + (typeof amsPasswordChecklistHtml === "function" ? amsPasswordChecklistHtml(`mt-${f.key}-rules`) : "");
         } else if (f.type === "number") {
             control = `<input type="number" id="mt-${f.key}" ${f.min !== undefined ? `min="${f.min}"` : ""} step="${f.step || "1"}">`;
         } else if (f.type === "date") {
@@ -420,6 +421,9 @@ function amsMtOpenAdd() {
         else document.getElementById(`mt-${f.key}`).value = "";
     });
     document.getElementById("mt-active").checked = true;
+    cfg.fields.forEach(f => {
+        if (f.type === "password" && typeof amsPasswordChecklistBind === "function") amsPasswordChecklistBind(`mt-${f.key}`, `mt-${f.key}-rules`);
+    });
     amsMtOpenModal();
 }
 
@@ -504,6 +508,9 @@ function amsMtOpenEdit(key) {
         el.value = item[f.key] || "";
     });
     document.getElementById("mt-active").checked = !!item.active;
+    cfg.fields.forEach(f => {
+        if (f.type === "password" && typeof amsPasswordChecklistBind === "function") amsPasswordChecklistBind(`mt-${f.key}`, `mt-${f.key}-rules`);
+    });
     amsMtOpenModal();
 }
 
@@ -519,6 +526,9 @@ document.getElementById("mtForm").addEventListener("submit", async (e) => {
             : document.getElementById(`mt-${f.key}`).value.trim();
         if (f.upper) val = val.toUpperCase();
         if (f.required && !val && !(f.editOnly && AMS_MT_STATE.editingKey)) { amsToast(`${f.label} is required.`, "warning"); return; }
+        if (f.type === "password" && val && typeof amsIsValidPassword === "function" && !amsIsValidPassword(val)) {
+            amsToast(AMS_PW_MESSAGE, "warning"); return;
+        }
         values[f.key] = val;
     }
     const active = document.getElementById("mt-active").checked;

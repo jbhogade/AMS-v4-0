@@ -105,8 +105,9 @@
         const fresh = document.getElementById("pw-new").value;
         const confirm = document.getElementById("pw-confirm").value;
         if (!current || !fresh) { status.textContent = "Current and new passwords are required."; status.style.color = "var(--danger)"; return; }
-        if (fresh.length < 8 || fresh.length > 128 || !/[a-z]/.test(fresh) || !/[A-Z]/.test(fresh) || !/[0-9]/.test(fresh) || !/[^A-Za-z0-9]/.test(fresh)) {
-            status.textContent = "Password must be 8-128 characters and include an uppercase letter, a lowercase letter, a digit and a symbol.";
+        if (typeof amsIsValidPassword === "function" ? !amsIsValidPassword(fresh)
+                : (fresh.length < 8 || fresh.length > 128 || !/[a-z]/.test(fresh) || !/[A-Z]/.test(fresh) || !/[0-9]/.test(fresh) || !/[^A-Za-z0-9]/.test(fresh))) {
+            status.textContent = (typeof AMS_PW_MESSAGE === "string") ? AMS_PW_MESSAGE : "Password must be 8-128 characters and include an uppercase letter, a lowercase letter, a digit and a symbol.";
             status.style.color = "var(--danger)"; return;
         }
         if (fresh !== confirm) { status.textContent = "New password and confirmation do not match."; status.style.color = "var(--danger)"; return; }
@@ -120,6 +121,7 @@
             document.getElementById("pw-current").value = "";
             document.getElementById("pw-new").value = "";
             document.getElementById("pw-confirm").value = "";
+            if (typeof amsPasswordChecklistUpdate === "function") amsPasswordChecklistUpdate("pw-rules", "", "");
         } catch (e) {
             /* A raw transport/HTTP failure (API or database unreachable) is not
                a "wrong password" answer - say so instead of "API error 501". */
@@ -137,6 +139,7 @@
         if (saveBtn) saveBtn.addEventListener("click", saveProfile);
         const pwBtn = document.getElementById("pw-save");
         if (pwBtn) pwBtn.addEventListener("click", changePassword);
+        if (typeof amsPasswordChecklistBind === "function") amsPasswordChecklistBind("pw-new", "pw-rules", "pw-confirm");
         loadProfile();
     });
 })();

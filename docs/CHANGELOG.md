@@ -1,5 +1,16 @@
 # AMS-v4-0 change log
 
+## 2026-12-29 — Live password condition checklist (red -> green)
+
+Mirrored from AMS-Test:
+
+- **Shared validator + checklist** (`js/dummy-data.js`): `amsPasswordChecks`, `amsIsValidPassword`, `AMS_PW_MESSAGE` (8-128 chars, uppercase, lowercase, digit, symbol), `amsPasswordChecklistHtml`, `amsPasswordChecklistUpdate`, `amsPasswordChecklistBind`. Each rule row is red until met, then turns green; the `Passwords match` row shows only where a confirm field exists (Profile).
+- **Where shown**: Profile > Change Password (`pages/profile.html`, `js/profile.js`) and User Master Add / Edit password (`js/master-table.js`). User Master now blocks weak passwords client-side before calling the API.
+- **Styles** (`css/main.css`): `.ams-pw-checks` / `.ams-pw-check`.
+- **Tests**: `/tmp/opencode/pw_checklist_unit.mjs` 24/24 against this repo (forced-change gate section skipped - v4-0 has no gate yet); v4-0 harnesses re-run: mobile_report 51, mobile_history 17, error_log 45, refresh 31; Django sqlite 110 OK (7 skipped).
+- Cache-bust: `dummy-data.js?v=el5`, `main.css?v=glass3`, `master-table.js?v=fz4`, `profile.js?v=us2` (all pages).
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`).
+
 ## 2026-12-29 — Mobile Report + mobile history ledger + Assign To (Subordinate / Actual User)
 
 Mirrored from AMS-Test (`5e01363`, `a2158f1`, `ad26ee0`):

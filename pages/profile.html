@@ -21,7 +21,7 @@
     <title>My Profile | Asset Management System</title>
 
     <link rel="stylesheet" href="../css/themes.css?v=glass1">
-    <link rel="stylesheet" href="../css/main.css?v=glass2">
+    <link rel="stylesheet" href="../css/main.css?v=glass3">
 </head>
 <body>
     <div class="app">
@@ -114,6 +114,14 @@
                                 <input type="password" id="pw-confirm" class="input" autocomplete="new-password">
                             </div>
                         </div>
+                        <ul class="ams-pw-checks" id="pw-rules" aria-live="polite">
+                            <li class="ams-pw-check" data-rule="length">8-128 characters</li>
+                            <li class="ams-pw-check" data-rule="upper">At least one uppercase letter (A-Z)</li>
+                            <li class="ams-pw-check" data-rule="lower">At least one lowercase letter (a-z)</li>
+                            <li class="ams-pw-check" data-rule="digit">At least one number (0-9)</li>
+                            <li class="ams-pw-check" data-rule="symbol">At least one special character (e.g. ! @ # $ %)</li>
+                            <li class="ams-pw-check" data-rule="match">Passwords match</li>
+                        </ul>
                         <div style="display:flex; gap:10px; margin-top:6px;">
                             <button class="btn btn-primary" id="pw-save">Change Password</button>
                             <span id="pw-status" class="form-hint" style="margin:0; align-self:center;"></span>
@@ -124,12 +132,12 @@
         </main>
     </div>
 
-    <script defer src="../js/dummy-data.js?v=el4"></script>
+    <script defer src="../js/dummy-data.js?v=el5"></script>
     <script defer src="../js/error-log.js?v=el2"></script>
     <script defer src="../js/theme.js?v=glass1"></script>
     <script defer src="../js/app.js"></script>
     <script defer src="../js/layout.js?v=sql2"></script>
-    <script defer src="../js/profile.js?v=us1"></script>
+    <script defer src="../js/profile.js?v=us2"></script>
 </body>
 </html>
 <!--

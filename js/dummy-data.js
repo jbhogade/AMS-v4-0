@@ -1478,6 +1478,90 @@ function amsToast(message, type) {
     }, 3500);
 }
 
+/* ---- Password rules + live checklist ---------------------------------------
+   Mirrors server/ams_django/ams/passwords.py (MIN_LENGTH 8, MAX_LENGTH 128,
+   upper, lower, digit, symbol). Every new-password input shows this checklist
+   live: each condition is red until it is met, then turns green. */
+const AMS_PW_MIN_LENGTH = 8;
+const AMS_PW_MAX_LENGTH = 128;
+const AMS_PW_MESSAGE = "Password must be 8-128 characters and include an uppercase letter, a lowercase letter, a digit and a symbol.";
+const AMS_PW_RULE_KEYS = ["length", "upper", "lower", "digit", "symbol"];
+const AMS_PW_RULE_LABELS = {
+    length: "8-128 characters",
+    upper: "At least one uppercase letter (A-Z)",
+    lower: "At least one lowercase letter (a-z)",
+    digit: "At least one number (0-9)",
+    symbol: "At least one special character (e.g. ! @ # $ %)"
+};
+
+function amsPasswordChecks(pw, confirm) {
+    const v = String(pw == null ? "" : pw);
+    const c = { length: v.length >= AMS_PW_MIN_LENGTH && v.length <= AMS_PW_MAX_LENGTH };
+    let upper = false, lower = false, digit = false, symbol = false;
+    for (const ch of v) {
+        if (ch >= "A" && ch <= "Z") upper = true;
+        else if (ch >= "a" && ch <= "z") lower = true;
+        else if (ch >= "0" && ch <= "9") digit = true;
+        else symbol = true;
+    }
+    c.upper = upper;
+    c.lower = lower;
+    c.digit = digit;
+    c.symbol = symbol;
+    if (confirm !== undefined) c.match = v.length > 0 && v === String(confirm == null ? "" : confirm);
+    return c;
+}
+
+function amsIsValidPassword(pw) {
+    if (!pw) return false;
+    const checks = amsPasswordChecks(pw);
+    return AMS_PW_RULE_KEYS.every(function (k) { return checks[k]; });
+}
+
+function amsPasswordChecklistHtml(id) {
+    return '<ul class="ams-pw-checks" id="' + id + '" aria-live="polite">'
+        + AMS_PW_RULE_KEYS.map(function (k) {
+            return '<li class="ams-pw-check" data-rule="' + k + '">' + AMS_PW_RULE_LABELS[k] + '</li>';
+        }).join("")
+        + '<li class="ams-pw-check" data-rule="match">Passwords match</li>'
+        + '</ul>';
+}
+
+function amsPasswordChecklistUpdate(id, pw, confirm) {
+    const list = document.getElementById(id);
+    if (!list) return null;
+    const checks = amsPasswordChecks(pw, confirm);
+    Array.prototype.forEach.call(list.querySelectorAll(".ams-pw-check"), function (li) {
+        const rule = li.getAttribute("data-rule");
+        if (!(rule in checks)) return;
+        const ok = !!checks[rule];
+        li.classList.toggle("is-ok", ok);
+        li.classList.toggle("is-bad", !ok);
+    });
+    return checks;
+}
+
+function amsPasswordChecklistBind(inputId, listId, confirmId) {
+    const input = document.getElementById(inputId);
+    if (!input) return null;
+    const list = document.getElementById(listId);
+    if (list && !confirmId) {
+        const matchRow = list.querySelector('.ams-pw-check[data-rule="match"]');
+        if (matchRow) matchRow.parentNode.removeChild(matchRow);
+    }
+    const sync = function () {
+        const confirmEl = confirmId ? document.getElementById(confirmId) : null;
+        return amsPasswordChecklistUpdate(listId, input.value,
+            confirmEl ? confirmEl.value : undefined);
+    };
+    input.addEventListener("input", sync);
+    if (confirmId) {
+        const confirmEl = document.getElementById(confirmId);
+        if (confirmEl) confirmEl.addEventListener("input", sync);
+    }
+    return sync();
+}
+
 /* Escapes a value for safe CSV output */
 function amsCsvRow(arr) {
     return arr.map(v => {

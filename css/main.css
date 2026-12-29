@@ -1940,6 +1940,43 @@ html.login-page .login-hint {
     }
 }
 
+/* ---- Live password condition checklist -------------------------------------
+   Each rule row is red until that condition is met, then turns green. */
+.ams-pw-checks {
+    list-style: none;
+    margin: 8px 0 4px;
+    padding: 0;
+    display: grid;
+    gap: 4px;
+}
+
+.ams-pw-check {
+    position: relative;
+    padding-left: 18px;
+    font-size: 12px;
+    line-height: 1.4;
+    font-weight: 600;
+    color: var(--danger);
+    transition: color 0.15s ease;
+}
+
+.ams-pw-check::before {
+    content: "\2715";
+    position: absolute;
+    left: 0;
+    top: 0;
+    font-size: 11px;
+    line-height: 1.55;
+}
+
+.ams-pw-check.is-ok {
+    color: var(--success);
+}
+
+.ams-pw-check.is-ok::before {
+    content: "\2713";
+}
+
 /*------------------------------------------------------------------------------
 #-------------- End of the code : MAIN LAYOUT & COMPONENTS --------------------
 #------------------------------------------------------------------------------*/
