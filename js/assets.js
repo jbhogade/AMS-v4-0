@@ -140,15 +140,15 @@ function renderAssetTable() {
                 : "-";
             const isTransferred = (a.currentSite || a.site) !== a.purchaseSite;
 
-            return `<tr>
+            return `<tr${amsAssetRowClass(a)}>
                 ${showAmsId ? `<td class="mono-cell">${amsEsc(a.amsAssetId)}</td>` : ""}
                 <td class="mono-cell"><a href="#" class="clickable-id" data-view-key="${amsEsc(a.id)}">${amsEsc(fullId)}</a></td>
                 <td>${amsEsc(a.type)}</td>
                 <td>${amsEsc(a.make)}${a.model ? ` (${amsEsc(a.model)})` : ""}</td>
                 <td>${amsEsc(a.currentSite || a.site)}${isTransferred ? ` <span class="badge badge-transfer">Transferred</span>` : ""}</td>
-                <td><span class="badge ${AST_STATUS_BADGE[a.status] || "badge-grey"}">${amsEsc(a.status)}</span></td>
+                <td class="status-cell"><span class="badge ${AST_STATUS_BADGE[a.status] || "badge-grey"}">${amsEsc(a.status)}</span>${amsExtraStatusBadgesHtml(a)}</td>
                 <td>${assignedDisplay}</td>
-                <td class="mono-cell">${amsFormatDate(a.warrantyEnd) || "-"}</td>
+                <td class="mono-cell warranty-cell">${amsFormatDate(a.warrantyEnd) || "-"} ${amsWarrantyBadgeHtml(a)}</td>
                 <td class="actions-cell">
                     <button class="actions-trigger" data-actions-for="${amsEsc(a.id)}" title="Actions">Actions ${typeof amsUiIcon === "function" ? amsUiIcon("caret") : ""}</button>
                     <div class="actions-menu" id="menu-${amsEsc(a.id)}">
@@ -209,15 +209,17 @@ function renderAssetTable() {
    ===========================================================================*/
 /* "In Stock" = unassigned and not Retired/Scrapped or Not Working - the same
    eligibility rule the Assign picker uses elsewhere. In practice that's In Store,
-   Replaced-back-to-stock, and any in-transit Transfer asset. */
+   Replaced-back-to-stock, and any in-transit Transfer asset. A Replaced unit
+   that was written off because it was Not Working / Damaged / Faulty is counted
+   in "Retired/Scrapped + Not Working" instead, and is never stock. */
 function amsIsInStockAsset(a) {
-    return !a.assignedTo && a.status !== "Retired / Scrapped" && a.status !== "Not Working";
+    return amsIsInStockAssetItem(a);
 }
 
 function renderAssetStockSummary() {
     const assets = AST_STATE.assets;
     const total = assets.length;
-    const isWrittenOff = (a) => a.status === "Retired / Scrapped" || a.status === "Not Working";
+    const isWrittenOff = (a) => amsIsWrittenOffAsset(a);
     const inStock = assets.filter(amsIsInStockAsset).length;
     const writtenOff = assets.filter(isWrittenOff).length;
     const used = total - inStock - writtenOff; /* Assigned + In Repair - whoever currently holds it */
@@ -697,14 +699,15 @@ function amsOpenViewModal(key) {
         <div class="detail-row"><span class="detail-label">Current Site</span><span class="detail-value">${amsEsc(a.currentSite || a.site)}</span></div>
         <div class="detail-row"><span class="detail-label">Purchase Date</span><span class="detail-value">${amsFormatDate(a.purchaseDate) || "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Issue Date</span><span class="detail-value">${amsFormatDate(a.issueDate) || "-"}</span></div>
-        <div class="detail-row"><span class="detail-label">Warranty End</span><span class="detail-value">${amsFormatDate(a.warrantyEnd) || "-"}</span></div>
-        <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value">${amsEsc(a.status)}</span></div>
+        <div class="detail-row"><span class="detail-label">Warranty End</span><span class="detail-value">${amsFormatDate(a.warrantyEnd) || "-"} ${amsWarrantyBadgeHtml(a)}</span></div>
+        <div class="detail-row"><span class="detail-label">Status</span><span class="detail-value"><span class="badge ${AST_STATUS_BADGE[a.status] || "badge-grey"}">${amsEsc(a.status)}</span>${amsExtraStatusBadgesHtml(a)}</span></div>
         <div class="detail-row"><span class="detail-label">Assigned To (Direct)</span><span class="detail-value">${directEmp ? amsEsc(directEmp.name) + " (" + amsEsc(amsGetEmployeeDisplayId(directEmp)) + ")" : "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Assigned To (Subordinate)</span><span class="detail-value">${subEmp ? amsEsc(subEmp.name) + " (" + amsEsc(amsGetEmployeeDisplayId(subEmp)) + ")" : (a.assignedSubText ? amsEsc(a.assignedSubText) : "-")}</span></div>
         <div class="detail-row"><span class="detail-label">Vendor</span><span class="detail-value">${amsEsc(a.vendor) || "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Purchase Cost</span><span class="detail-value">${a.purchaseCost ? formatCurrency(a.purchaseCost) : "-"}</span></div>
         <div class="detail-row"><span class="detail-label">Remarks</span><span class="detail-value">${a.remarks ? (typeof amsFormatRemarksHtml === "function" ? amsFormatRemarksHtml(a.remarks) : amsEsc(a.remarks)) : "-"}</span></div>
         ${a.replacesReason ? `<div class="detail-row"><span class="detail-label">Replacement Reason</span><span class="detail-value">${amsEsc(a.replacesReason)}${a.replacesNote ? ` - ${amsEsc(a.replacesNote)}` : ""}</span></div>` : ""}
+        ${amsIsReplacedNotWorking(a) ? `<div class="detail-row"><span class="detail-label">Replacement Condition</span><span class="detail-value">Not Working / Damaged / Faulty</span></div>` : ""}
         ${a.replacesPurchaseDate ? `<div class="detail-row"><span class="detail-label">Old Asset Purchase Date</span><span class="detail-value">${amsFormatDate(a.replacesPurchaseDate)}</span></div>` : ""}
         <div class="detail-row"><span class="detail-label">Accessories Issued</span><span class="detail-value">${(a.accessories && a.accessories.length) ? amsEsc(a.accessories.join(", ")) : "-"}</span></div>
         ${a.replacesAssetId ? `<div class="detail-row"><span class="detail-label">Replaces (Old Asset)</span><span class="detail-value mono-cell">${amsEsc(a.replacesAssetId)}</span></div>` : ""}
@@ -1250,7 +1253,9 @@ function amsSubmitReplaceForm(e) {
 
     /* ---- Mark the old asset Replaced, clear its assignment, link to the new asset ---- */
     const oldPrevEmp = old.assignedTo ? amsGetEmployeeByAmsId(old.assignedTo) : null;
+    const oldWasNotWorking = String(old.status || "").trim() === "Not Working";
     old.status = "Replaced";
+    if (oldWasNotWorking) old.previousStatus = "Not Working";
     old.assignedTo = null; old.assignedToSubordinate = null; old.assignedDepartment = null; old.assignedDeptText = null; old.usageNote = null; old.dept = ""; old.assignedDate = "";
     old.replacedByAssetId = amsBaseDisplayId(newAsset);
     old.id = amsComputeFullId(old);

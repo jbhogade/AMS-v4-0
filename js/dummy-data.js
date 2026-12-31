@@ -2726,6 +2726,128 @@ const AMS_ASSET_STATUS_OPTIONS = [
 const DUMMY_ASSETS = [];
 const DUMMY_MOBILES = [];
 
+/* =============================================================================
+   6a) WARRANTY + REPLACEMENT-NOT-WORKING CLASSIFICATION (shared by Assets and
+   Mobiles tables, stock summary and View modals). Pure helpers: no DOM, no
+   state, and they never mutate the record.
+   ===========================================================================*/
+
+/* Today as ISO yyyy-mm-dd in the browser's local timezone (NOT UTC - a UTC
+   "today" is a day ahead for IST users in the evening and would wrongly call a
+   warranty ending today expired). */
+function amsTodayIsoDate() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/* Warranty state for an asset/mobile:
+   - "expired" : warrantyEnd is set and the day after it has begun
+   - "active"  : warrantyEnd is set and is today or later
+   - "none"    : no usable warranty date on record
+   Returns { key, label, badge } - badge is a css class from css/assets.css. */
+function amsWarrantyInfo(item) {
+    const raw = item ? (item.warrantyEnd || "") : "";
+    const end = (typeof amsParseDMY === "function") ? amsParseDMY(raw) : "";
+    if (!end) return { key: "none", label: "No Warranty Date", badge: "badge-grey" };
+    if (end < amsTodayIsoDate()) return { key: "expired", label: "Warranty Expired", badge: "badge-red" };
+    return { key: "active", label: "Warranty Active", badge: "badge-green" };
+}
+
+/* Small inline pill for the Warranty End cell. */
+function amsWarrantyBadgeHtml(item) {
+    const info = amsWarrantyInfo(item);
+    return `<span class="badge ${info.badge} ams-warranty-badge" title="${amsEsc(info.label)}">${amsEsc(info.label)}</span>`;
+}
+
+/* Interprets a replacement reason or a history note ("Reason: Damaged / Faulty
+   - screen cracked"). Both the Replace modal and the Assign modal store the
+   shared label "Damaged / Faulty". */
+function amsIsNotWorkingReason(reason) {
+    const r = String(reason || "").trim().toLowerCase();
+    if (!r) return false;
+    return r === "damaged / faulty" || r === "damaged/faulty" || r === "not working"
+        || r.indexOf("damaged") !== -1 || r.indexOf("faulty") !== -1;
+}
+
+/* Extracts the replacement reason of a Replaced item. The reason lives either
+   on the item itself (replacesReason) or on its latest "Replaced by ..."
+   history event note ("Reason: <label> - <free text>"). */
+function amsReplacedReasonOf(item) {
+    if (!item) return "";
+    if (item.replacesReason) return String(item.replacesReason);
+    const hist = Array.isArray(item.history) ? item.history : [];
+    for (let i = hist.length - 1; i >= 0; i--) {
+        const h = hist[i] || {};
+        const act = String(h.action || "");
+        if (act.indexOf("Replaced by") !== 0) continue;
+        const note = String(h.note || "");
+        const m = note.match(/Reason:\s*([^\n\r]+)/i);
+        if (m && m[1]) {
+            const label = m[1].split(" - ")[0].trim();
+            if (label) return label;
+        }
+        return note;
+    }
+    return "";
+}
+
+/* Reliable "was Not Working before being replaced" flag: captured as
+   previousStatus by the Replace flow when the old unit was already marked
+   Not Working at the moment it was replaced. */
+function amsWasNotWorkingBeforeReplace(item) {
+    if (!item) return false;
+    return String(item.previousStatus || "").trim().toLowerCase() === "not working";
+}
+
+/* True when a Replaced item must carry the extra "Not Working" badge and count
+   in the Retired/Scrapped + Not Working tile: reason is Damaged / Faulty (or
+   Not Working), or it was marked Not Working before the replacement. */
+function amsIsReplacedNotWorking(item) {
+    if (!item || String(item.status || "").trim() !== "Replaced") return false;
+    if (amsWasNotWorkingBeforeReplace(item)) return true;
+    return amsIsNotWorkingReason(amsReplacedReasonOf(item));
+}
+
+/* Extra status badges to render beside the main status badge. Currently a
+   Replaced-not-working item gets a red "Not Working" pill next to "Replaced". */
+function amsExtraStatusBadgesHtml(item) {
+    if (!item) return "";
+    if (amsIsReplacedNotWorking(item)) {
+        return ` <span class="badge badge-red ams-extra-status-badge" title="Replaced because it was not working / damaged / faulty">Not Working</span>`;
+    }
+    return "";
+}
+
+/* Row class hook: replaced-not-working rows get a subtle red tint, warranty
+   expired rows get a subtle amber tint (rows flagged in both keep the red
+   one since it wins in the CSS cascade). */
+function amsAssetRowClass(item) {
+    const parts = [];
+    if (item && String(item.status || "") === "Replaced" && amsIsReplacedNotWorking(item)) parts.push("ams-row-replaced-nw");
+    else if (item && amsWarrantyInfo(item).key === "expired") parts.push("ams-row-warranty-expired");
+    return parts.length ? ` class="${parts.join(" ")}"` : "";
+}
+
+/* Stock summary classifiers (shared by the per-tile totals and the by-type
+   table so the two can never disagree). */
+function amsIsWrittenOffAsset(item) {
+    const s = String((item && item.status) || "").trim();
+    if (s === "Retired / Scrapped" || s === "Not Working") return true;
+    return amsIsReplacedNotWorking(item);
+}
+
+function amsIsInStockAssetItem(item) {
+    if (!item) return false;
+    if (item.assignedTo) return false;
+    const s = String(item.status || "").trim();
+    if (s === "Retired / Scrapped" || s === "Not Working") return false;
+    /* A Replaced-not-working unit is written off, never stock. Other Replaced
+       units are already back-to-stock eligible (see the Assign picker). */
+    if (amsIsReplacedNotWorking(item)) return false;
+    return true;
+}
+
 
 /* =============================================================================
    7) CONSUMABLES  (per-site stock with Restock/Used movement log)

@@ -157,6 +157,22 @@
 }
 
 /* =============================================================================
+   3a) WARRANTY + REPLACED-NOT-WORKING HIGHLIGHTS
+   ===========================================================================*/
+/* Extra badges beside the main Status pill (e.g. Replaced + Not Working) and
+   the warranty state pill under Warranty End. */
+.status-cell .badge + .badge,
+.warranty-cell .badge { margin-left: 6px; }
+
+/* Subtle row tints so written-off-due-to-failure rows and warranty-expired
+   rows stand out while still leaving the text fully readable. The hover rule
+   is kept as strong as the normal .table tbody tr:hover tint. */
+.table tbody tr.ams-row-replaced-nw td { background-color: color-mix(in srgb, var(--danger) 9%, transparent); }
+.table tbody tr.ams-row-warranty-expired td { background-color: color-mix(in srgb, var(--warning) 8%, transparent); }
+.table tbody tr.ams-row-replaced-nw:hover td { background-color: color-mix(in srgb, var(--danger) 15%, transparent); }
+.table tbody tr.ams-row-warranty-expired:hover td { background-color: color-mix(in srgb, var(--warning) 14%, transparent); }
+
+/* =============================================================================
    4) ACTIONS DROPDOWN (per table row - the vertical "..." menu)
    ===========================================================================*/
 .actions-cell { position: relative; text-align: right; }

@@ -1,5 +1,27 @@
 # AMS-v4-0 change log
 
+## 2026-12-31 — Warranty badges + Replaced-not-working status (Assets & Mobiles) — parity with AMS-Test
+
+- **Shared helpers** (`js/dummy-data.js`, block `6a`): `amsTodayIsoDate` (local-timezone today, not UTC), `amsWarrantyInfo` -> `{ key, label, badge }` (`Warranty Expired` red / `Warranty Active` green / `No Warranty Date` grey), `amsWarrantyBadgeHtml`, `amsIsNotWorkingReason` (Damaged / Faulty, Not Working), `amsReplacedReasonOf` (reads `replacesReason` or the `Replaced by ...` history note `Reason: ...`), `amsWasNotWorkingBeforeReplace` (`previousStatus`), `amsIsReplacedNotWorking`, `amsExtraStatusBadgesHtml`, `amsAssetRowClass`, `amsIsWrittenOffAsset`, `amsIsInStockAssetItem`.
+- **Assets + Mobiles tables** (`js/assets.js`, `js/mobiles.js`): Warranty End cell now shows the date plus a state pill; Status cell shows the existing pill plus a red **Not Working** pill beside **Replaced** when the old unit was replaced for Damaged / Faulty (or was already marked Not Working before it was replaced); the row gets a subtle tint (red for replaced-not-working, amber for warranty expired). View modal shows the warranty pill, the extra status pill and a `Replacement Condition` row.
+- **Stock summary** (`renderAssetStockSummary`, both pages): `Retired/Scrapped + Not Working` now also counts the replaced-not-working units (they are never "In Stock"); plain `Replaced` (e.g. Upgrade) is unchanged.
+- **Replace flow** (`js/assets.js`, `js/mobiles.js`): when the old unit was `Not Working` at replace time, `previousStatus = "Not Working"` is stored on it so old records without a reason note still classify correctly.
+- **Styles** (`css/assets.css`): `.status-cell .badge + .badge`, `.warranty-cell .badge`, `.ams-row-replaced-nw` / `.ams-row-warranty-expired` row tints (+ hover variants).
+- **Cache-bust**: `assets.css?wr1` (assets, mobiles, asset-distribution, sim-cards), `dummy-data.js?v=wr1` (same 4 pages), `assets.js?v=wr1`, `mobiles.js?v=wr1`.
+- **Tests**: new JSDOM harnesses `/tmp/opencode/warranty_asset_unit.mjs` (23) and `warranty_mobile_unit.mjs` (15) pass on both repos; existing harnesses still green (assign_no_old_record 50, mobile_report 51, mobile_history 17, error_log 45, refresh 31, pw_checklist 37, password_gate 18); `node --check` clean.
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`).
+
+## 2026-12-31 — Warranty badges + Replaced-not-working status (Assets & Mobiles) (parity with AMS-Test
+
+- **Shared helpers** (`js/dummy-data.js`, block `6a`): `amsTodayIsoDate` (local-timezone today, not UTC), `amsWarrantyInfo` -> `{ key, label, badge }` (`Warranty Expired` red / `Warranty Active` green / `No Warranty Date` grey), `amsWarrantyBadgeHtml`, `amsIsNotWorkingReason` (Damaged / Faulty, Not Working), `amsReplacedReasonOf` (reads `replacesReason` or the `Replaced by ...` history note `Reason: ...`), `amsWasNotWorkingBeforeReplace` (`previousStatus`), `amsIsReplacedNotWorking`, `amsExtraStatusBadgesHtml`, `amsAssetRowClass`, `amsIsWrittenOffAsset`, `amsIsInStockAssetItem`.
+- **Assets + Mobiles tables** (`js/assets.js`, `js/mobiles.js`): Warranty End cell now shows the date plus a state pill; Status cell shows the existing pill plus a red **Not Working** pill beside **Replaced** when the old unit was replaced for Damaged / Faulty (or was already marked Not Working before it was replaced); the row gets a subtle tint (red for replaced-not-working, amber for warranty expired). View modal shows the warranty pill, the extra status pill and a `Replacement Condition` row.
+- **Stock summary** (`renderAssetStockSummary`, both pages): `Retired/Scrapped + Not Working` now also counts the replaced-not-working units (they are never "In Stock"); plain `Replaced` (e.g. Upgrade) is unchanged.
+- **Replace flow** (`js/assets.js`, `js/mobiles.js`): when the old unit was `Not Working` at replace time, `previousStatus = "Not Working"` is stored on it so old records without a reason note still classify correctly.
+- **Styles** (`css/assets.css`): `.status-cell .badge + .badge`, `.warranty-cell .badge`, `.ams-row-replaced-nw` / `.ams-row-warranty-expired` row tints (+ hover variants).
+- **Cache-bust**: `assets.css?wr1` (assets, mobiles, asset-distribution, sim-cards), `dummy-data.js?v=wr1` (same 4 pages), `assets.js?v=wr1`, `mobiles.js?v=wr1`.
+- **Tests**: new JSDOM harnesses `/tmp/opencode/warranty_asset_unit.mjs` (23) and `warranty_mobile_unit.mjs` (15) pass on both repos; existing harnesses still green (assign_no_old_record 50, mobile_report 51, mobile_history 17, error_log 45, refresh 31, pw_checklist 37, password_gate 18); `node --check` clean.
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`).
+
 ## 2026-12-29 — Forced password change + last-3 password reuse block (parity with AMS-Test)
 
 Mirrored from AMS-Test (`89d9b82`, `565c876`) so both repos enforce the same password rules:
