@@ -1417,7 +1417,7 @@ SEED_LOOKUPS = {
         {"termId":"PT-018","text":"Any loss, theft, or misuse must be reported to IT/Admin immediately.","usedOn":"SIM Card Issue Form","sortOrder":40,"active":true},
         {"termId":"PT-019","text":"This form must be retained for company records and produced upon SIM return or audit.","usedOn":"SIM Card Issue Form","sortOrder":50,"active":true}
     ]""",
-    "portalPrefs": """{"portalName":"Asset Manager","fontSize":"md","pageSize":20,"toastEnabled":true}""",
+    "portalPrefs": """{"portalName":"Asset Manager","fontSize":"md","pageSize":20,"toastEnabled":true,"idleTimeoutMinutes":10}""",
 }
 
 

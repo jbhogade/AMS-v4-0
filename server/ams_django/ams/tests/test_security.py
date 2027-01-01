@@ -341,3 +341,103 @@ class PasswordChangeGateTests(unittest.TestCase):
         self.user["must_change_password"] = False
         self.assertEqual(self._call("/api/collections", "GET"), "reached")
 
+
+
+class IdleTimeoutSettingTests(unittest.TestCase):
+    """Admin-only, clamped 5-10 minute idle auto-logout setting."""
+
+    @classmethod
+    def setUpClass(cls):
+        import django
+        from django.conf import settings as dj_settings
+        if not dj_settings.configured:
+            dj_settings.configure(
+                DEFAULT_CHARSET="utf-8",
+                JWT_KEY="test-signing-key",
+                JWT_ISSUER="AMS-API",
+                JWT_AUDIENCE="AMS-App",
+                JWT_EXPIRY_MINUTES=480,
+            )
+            django.setup()
+        from ams import views
+        cls.views = views
+
+    def test_clamp_range(self):
+        clamp = self.views.clamp_idle_timeout_minutes
+        self.assertEqual(clamp(5), 5)
+        self.assertEqual(clamp(10), 10)
+        self.assertEqual(clamp(7), 7)
+        self.assertEqual(clamp(1), 5)
+        self.assertEqual(clamp(0), 5)
+        self.assertEqual(clamp(-3), 5)
+        self.assertEqual(clamp(30), 10)
+        self.assertEqual(clamp("8"), 8)
+        self.assertEqual(clamp("nope"), 10)
+        self.assertEqual(clamp(None), 10)
+
+    def _put_portal_prefs(self, role, body):
+        import json as _json
+        from unittest import mock
+
+        class FakeDb:
+            def __init__(self):
+                self.saved = None
+
+            def get_collection(self, key):
+                return _json.dumps({"portalName": "Asset Manager", "idleTimeoutMinutes": 10})
+
+            def save_collection(self, key, data):
+                self.saved = _json.loads(data)
+
+            def find_user(self, username):
+                return {
+                    "username": username,
+                    "role": role,
+                    "active": True,
+                    "token_version": 0,
+                    "must_change_password": False,
+                }
+
+            def is_session_valid(self, jti):
+                return True
+
+        db = FakeDb()
+        from django.conf import settings as dj_settings
+        token = crypto.create_token("tester", role, "Tester", dj_settings)
+        request = SimpleNamespace(
+            headers={"Authorization": "Bearer " + token},
+            path="/api/collection/portalPrefs",
+            method="PUT",
+            body=_json.dumps(body).encode("utf-8"),
+            META={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        views = self.views
+        patcher = mock.patch.object(views, "get_db", side_effect=lambda: db)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        response = views.collection(request, "portalPrefs")
+        return response, db
+
+    def test_root_can_set_timeout(self):
+        response, db = self._put_portal_prefs("Supreme Root", {"portalName": "AMS", "idleTimeoutMinutes": 7})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.saved["idleTimeoutMinutes"], 7)
+
+    def test_root_value_is_clamped(self):
+        response, db = self._put_portal_prefs("Super Root", {"portalName": "AMS", "idleTimeoutMinutes": 99})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.saved["idleTimeoutMinutes"], 10)
+        response, db = self._put_portal_prefs("Super Root", {"portalName": "AMS", "idleTimeoutMinutes": 2})
+        self.assertEqual(db.saved["idleTimeoutMinutes"], 5)
+
+    def test_non_root_change_is_ignored(self):
+        response, db = self._put_portal_prefs("Admin", {"portalName": "AMS", "idleTimeoutMinutes": 5})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.saved["idleTimeoutMinutes"], 10)
+        self.assertEqual(db.saved["portalName"], "AMS")
+
+    def test_non_root_save_keeps_existing_timeout(self):
+        response, db = self._put_portal_prefs("Standard User", {"portalName": "AMS 2"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.saved["idleTimeoutMinutes"], 10)

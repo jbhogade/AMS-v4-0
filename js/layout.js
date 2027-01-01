@@ -468,6 +468,9 @@ function initLayout(currentPage) {
     if (typeof amsApplyPortalPrefs === "function") amsApplyPortalPrefs();
     if (typeof amsLoadUserPreferences === "function") amsLoadUserPreferences();
 
+    /* Idle auto-logout: admin-set global timeout (5-10 minutes, SQL portalPrefs) */
+    if (typeof amsStartIdleLogout === "function") amsStartIdleLogout();
+
     /* Forced password change: block the portal until the account owner picks a
        new password (first login / admin reset). The API enforces this too. */
     if (amsPwGateNeeded()) {

@@ -63,6 +63,7 @@ function amsClearSession() {
         }
     } catch (e) { /* storage unavailable */ }
     try { localStorage.removeItem(AMS_SESSION_KEY); } catch (e) { /* storage unavailable */ }
+    try { localStorage.removeItem("ams_idle_last_activity"); } catch (e) { /* storage unavailable */ }
     AMS_PREFS_FETCH = null;
     AMS_PREFS_FETCH_USER = "";
 }
@@ -207,6 +208,7 @@ function amsMigrateLegacyPreferences(sess, serverPrefs) {
    best-effort: it revokes the token, but the local session is always cleared
    even when the API is unreachable. */
 function amsLogout() {
+    if (typeof amsIdleClearTimer === "function") amsIdleClearTimer();
     let done = false;
     const finish = function () {
         if (done) return;
@@ -935,6 +937,7 @@ function amsDbRefresh(opts) {
             AMS_VENDOR_SEQ = Math.max(AMS_VENDOR_SEQ, amsNextCodeSeq(AMS_DUMMY_VENDORS, "vendorId", "VEN-"));
             if (applied) {
                 amsRefreshSetSyncStamp(true);
+                if (typeof amsApplyPortalPrefs === "function") amsApplyPortalPrefs();
                 amsRefreshCurrentPage();
             }
             return !!applied;
@@ -5341,6 +5344,14 @@ function amsPersistPortalPrefs() {
     amsDbSaveDocAsync("portalPrefs");
 }
 
+/* Save several portal preference fields in ONE SQL write so concurrent
+   fire-and-forget saves cannot overwrite each other. */
+function amsSavePortalPrefs(patch) {
+    Object.assign(AMS_PORTAL_PREFS, patch || {});
+    amsPersistPortalPrefs();
+    if (AMS_IDLE_WIRED && typeof amsIdleReschedule === "function") amsIdleReschedule();
+}
+
 function amsGetPortalName() {
     const fromDb = (AMS_PORTAL_PREFS && AMS_PORTAL_PREFS.portalName) ? String(AMS_PORTAL_PREFS.portalName).trim() : "";
     if (fromDb) return fromDb;
@@ -5398,6 +5409,135 @@ function amsSaveToastEnabled(enabled) {
 
 function amsApplyPortalPrefs() {
     if (document.documentElement) document.documentElement.setAttribute("data-font-size", amsGetFontSize());
+    if (AMS_IDLE_WIRED && typeof amsIdleReschedule === "function") amsIdleReschedule();
+}
+
+/* ---- Admin global idle auto-logout (5-10 minutes, no warning) --------------
+   The timeout lives in the SQL portalPrefs document so one Super Root /
+   Supreme Root choice applies to every user and browser. Values are clamped
+   to 5..10 minutes; missing/invalid values fall back to 10 minutes. */
+const AMS_IDLE_TIMEOUT_DEFAULT_MIN = 10;
+const AMS_IDLE_TIMEOUT_MIN_MIN = 5;
+const AMS_IDLE_TIMEOUT_MAX_MIN = 10;
+
+function amsClampIdleTimeoutMinutes(value) {
+    const n = parseInt(value, 10);
+    if (!isFinite(n)) return AMS_IDLE_TIMEOUT_DEFAULT_MIN;
+    return Math.min(AMS_IDLE_TIMEOUT_MAX_MIN, Math.max(AMS_IDLE_TIMEOUT_MIN_MIN, n));
+}
+
+function amsGetIdleTimeoutMinutes() {
+    const raw = AMS_PORTAL_PREFS && AMS_PORTAL_PREFS.idleTimeoutMinutes;
+    if (raw === null || raw === undefined || raw === "") return AMS_IDLE_TIMEOUT_DEFAULT_MIN;
+    return amsClampIdleTimeoutMinutes(raw);
+}
+
+function amsSaveIdleTimeoutMinutes(value) {
+    const next = amsClampIdleTimeoutMinutes(value);
+    AMS_PORTAL_PREFS.idleTimeoutMinutes = next;
+    amsPersistPortalPrefs();
+    return next;
+}
+
+function amsIsRootRole() {
+    const role = (typeof amsGetViewingAsRole === "function") ? amsGetViewingAsRole() : "";
+    return role === "Super Root" || role === "Supreme Root";
+}
+
+/* ---- idle watcher ----------------------------------------------------------
+   Any mouse / key / scroll / touch / input activity resets the countdown.
+   When the countdown reaches zero the session is logged out (amsLogout), with
+   no warning dialog. Timers are re-evaluated against the current admin value
+   so a reduced timeout takes effect without a reload. The last-activity stamp
+   is shared across tabs via localStorage so working in one tab keeps the
+   session alive in the others. */
+const AMS_IDLE_EVENTS = ["mousemove", "mousedown", "keydown", "wheel", "scroll", "touchstart", "click", "input"];
+const AMS_IDLE_ACTIVITY_THROTTLE_MS = 1000;
+const AMS_IDLE_ACTIVITY_KEY = "ams_idle_last_activity";
+let AMS_IDLE_TIMER = null;
+let AMS_IDLE_WIRED = false;
+let AMS_IDLE_LAST_ACTIVITY = 0;
+let AMS_IDLE_LAST_RESET = 0;
+
+function amsIdleTimeoutMs() {
+    return amsGetIdleTimeoutMinutes() * 60 * 1000;
+}
+
+function amsIdleReadSharedActivity() {
+    try {
+        const n = parseInt(localStorage.getItem(AMS_IDLE_ACTIVITY_KEY), 10);
+        return isFinite(n) && n > 0 ? n : 0;
+    } catch (e) { return 0; }
+}
+
+function amsIdleWriteSharedActivity(ts) {
+    try { localStorage.setItem(AMS_IDLE_ACTIVITY_KEY, String(ts)); } catch (e) { /* storage unavailable */ }
+}
+
+function amsIdleClearTimer() {
+    if (AMS_IDLE_TIMER) { clearTimeout(AMS_IDLE_TIMER); AMS_IDLE_TIMER = null; }
+}
+
+function amsIdleSchedule() {
+    amsIdleClearTimer();
+    const sess = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (!sess || !sess.token) return;
+    const remaining = amsIdleTimeoutMs() - (Date.now() - AMS_IDLE_LAST_ACTIVITY);
+    AMS_IDLE_TIMER = setTimeout(amsIdleCheck, Math.max(0, remaining));
+}
+
+function amsIdleReschedule() {
+    amsIdleSchedule();
+}
+
+function amsIdleCheck() {
+    AMS_IDLE_TIMER = null;
+    const sess = (typeof amsGetSession === "function") ? amsGetSession() : null;
+    if (!sess || !sess.token) return;
+    const shared = amsIdleReadSharedActivity();
+    if (shared > AMS_IDLE_LAST_ACTIVITY) AMS_IDLE_LAST_ACTIVITY = shared;
+    const remaining = amsIdleTimeoutMs() - (Date.now() - AMS_IDLE_LAST_ACTIVITY);
+    if (remaining > 0) {
+        AMS_IDLE_TIMER = setTimeout(amsIdleCheck, remaining);
+        return;
+    }
+    if (typeof amsLogout === "function") amsLogout();
+}
+
+function amsIdleActivity() {
+    const now = Date.now();
+    if (now - AMS_IDLE_LAST_RESET < AMS_IDLE_ACTIVITY_THROTTLE_MS) return;
+    AMS_IDLE_LAST_RESET = now;
+    AMS_IDLE_LAST_ACTIVITY = now;
+    amsIdleWriteSharedActivity(now);
+    amsIdleSchedule();
+}
+
+function amsIdleOnStorage(e) {
+    if (!e || e.key !== AMS_IDLE_ACTIVITY_KEY) return;
+    const n = parseInt(e.newValue, 10);
+    if (!isFinite(n) || n <= AMS_IDLE_LAST_ACTIVITY) return;
+    AMS_IDLE_LAST_ACTIVITY = n;
+    amsIdleSchedule();
+}
+
+function amsIdleOnVisibility() {
+    if (document.hidden) return;
+    amsIdleCheck();
+}
+
+function amsStartIdleLogout() {
+    if (AMS_IDLE_WIRED) { amsIdleActivity(); return; }
+    AMS_IDLE_WIRED = true;
+    AMS_IDLE_LAST_ACTIVITY = Date.now();
+    AMS_IDLE_LAST_RESET = AMS_IDLE_LAST_ACTIVITY;
+    amsIdleWriteSharedActivity(AMS_IDLE_LAST_ACTIVITY);
+    AMS_IDLE_EVENTS.forEach(function (ev) {
+        window.addEventListener(ev, amsIdleActivity, { passive: true, capture: true });
+    });
+    window.addEventListener("storage", amsIdleOnStorage);
+    document.addEventListener("visibilitychange", amsIdleOnVisibility);
+    amsIdleSchedule();
 }
 
 function amsPortalPrefsLookDefault() {

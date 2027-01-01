@@ -738,6 +738,30 @@ def collections_all(request):
 
 # ---- /api/collection ---------------------------------------------------------
 
+IDLE_TIMEOUT_MIN_MINUTES = 5
+IDLE_TIMEOUT_MAX_MINUTES = 10
+IDLE_TIMEOUT_DEFAULT_MINUTES = 10
+
+
+def clamp_idle_timeout_minutes(value):
+    """Clamp the portal-wide idle auto-logout timeout to 5..10 minutes."""
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return IDLE_TIMEOUT_DEFAULT_MINUTES
+    return max(IDLE_TIMEOUT_MIN_MINUTES, min(IDLE_TIMEOUT_MAX_MINUTES, n))
+
+
+def _current_idle_timeout(db):
+    try:
+        raw = db.get_collection("portalPrefs")
+        doc = json.loads(raw) if raw else {}
+    except (TypeError, ValueError, json.JSONDecodeError):
+        doc = {}
+    if not isinstance(doc, dict):
+        return IDLE_TIMEOUT_DEFAULT_MINUTES
+    return clamp_idle_timeout_minutes(doc.get("idleTimeoutMinutes"))
+
 
 @require_auth
 def collection(request, key):
@@ -768,7 +792,21 @@ def collection(request, key):
         if not isinstance(body, (dict, list)):
             return JsonResponse({"error": "Body must be a JSON array or object."}, status=400)
 
-        db.save_collection(key, request.body.decode("utf-8", errors="replace"))
+        payload_json = request.body.decode("utf-8", errors="replace")
+
+        # Idle auto-logout timeout: admin-only global setting, clamped to 5..10.
+        if key == "portalPrefs" and isinstance(body, dict):
+            current = _current_idle_timeout(db)
+            if is_root(request.role):
+                requested = clamp_idle_timeout_minutes(body.get("idleTimeoutMinutes", current))
+            else:
+                # Non-root saves (portal name, page size, toasts) keep the
+                # admin-set timeout; they can never change it.
+                requested = current
+            body["idleTimeoutMinutes"] = requested
+            payload_json = json.dumps(body)
+
+        db.save_collection(key, payload_json)
         return JsonResponse({"ok": True, "collection": key})
     except CollectionSaveError as ex:
         return JsonResponse({"error": str(ex)}, status=409)

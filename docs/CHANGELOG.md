@@ -1,5 +1,15 @@
 # AMS-v4-0 change log
 
+## 2027-01-01 — Idle auto-logout (admin global 5-10 minutes) — parity with AMS-Test
+
+- **Admin global setting** (`pages/settings.html`, `js/settings.js`, `js/dummy-data.js`): new `Auto-logout after inactivity (minutes)` select in Settings > General, visible only to Super Root / Supreme Root. Options 5..10 minutes (default 10); values are clamped to 5..10 on read and save. Stored in the SQL `portalPrefs` document (`idleTimeoutMinutes`) so one choice applies to every user and browser; the General form saves portal name + timeout in a single PUT.
+- **Idle watcher** (`js/dummy-data.js`, started from `initLayout` in `js/layout.js`): listens for `mousemove`, `mousedown`, `keydown`, `wheel`, `scroll`, `touchstart`, `click`, `input`; throttled activity resets the countdown, and the last-activity stamp is shared across tabs via `localStorage` (`ams_idle_last_activity`, cleared on logout/session clear). On expiry it calls `amsLogout()` with no warning dialog. A reduced admin timeout takes effect on the next prefs refresh without a reload. The login page does not start the watcher.
+- **API guard** (`server/ams_django/ams/views.py`): `PUT /api/collection/portalPrefs` only lets Super Root / Supreme Root change `idleTimeoutMinutes` (other roles keep the admin value), always clamps to 5..10, and preserves the stored timeout when the key is omitted.
+- **Seeds**: `portalPrefs` default in `server/ams_django/ams/db.py` and `database/AMS-v4-0.sql` now includes `"idleTimeoutMinutes":10`.
+- **Cache-bust**: `dummy-data.js?v=el6` / `?v=wr2` (assets, mobiles), `layout.js?v=pw3` (all pages), `settings.js?v=sql2`.
+- **Tests**: new JSDOM harness `/tmp/opencode/idle_logout_unit.mjs` 27/27 on both repos; new `IdleTimeoutSettingTests` (5) in `ams/tests/test_security.py`; Django sqlite suite 129 tests (same 7 sandbox-only `PasswordChangeGateTests` failures, 7 skipped); existing harnesses all green on both repos.
+- **Restart the Django** server, then hard-refresh (`Ctrl+F5`).
+
 ## 2026-12-31 — Warranty badges + Replaced-not-working status (Assets & Mobiles) — parity with AMS-Test
 
 - **Shared helpers** (`js/dummy-data.js`, block `6a`): `amsTodayIsoDate` (local-timezone today, not UTC), `amsWarrantyInfo` -> `{ key, label, badge }` (`Warranty Expired` red / `Warranty Active` green / `No Warranty Date` grey), `amsWarrantyBadgeHtml`, `amsIsNotWorkingReason` (Damaged / Faulty, Not Working), `amsReplacedReasonOf` (reads `replacesReason` or the `Replaced by ...` history note `Reason: ...`), `amsWasNotWorkingBeforeReplace` (`previousStatus`), `amsIsReplacedNotWorking`, `amsExtraStatusBadgesHtml`, `amsAssetRowClass`, `amsIsWrittenOffAsset`, `amsIsInStockAssetItem`.

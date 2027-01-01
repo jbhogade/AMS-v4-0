@@ -1740,7 +1740,7 @@ GO
 /* ---- Portal preferences (Settings: name, font, page size, toasts) ----------- */
 IF NOT EXISTS (SELECT 1 FROM dbo.ams_documents WHERE record_key = N'portalPrefs')
     INSERT INTO dbo.ams_documents (record_key, data_json)
-    VALUES (N'portalPrefs', N'{"portalName":"Asset Manager","fontSize":"md","pageSize":20,"toastEnabled":true}');
+    VALUES (N'portalPrefs', N'{"portalName":"Asset Manager","fontSize":"md","pageSize":20,"toastEnabled":true,"idleTimeoutMinutes":10}');
 GO
 
 /* ---- Print Terms ------------------------------------------------------------ */

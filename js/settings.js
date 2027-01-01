@@ -93,6 +93,15 @@ function loadGeneralTab() {
 
     const currency = document.getElementById("settingsCurrencyExample");
     if (currency) currency.textContent = formatCurrency(1234567.89) + "  /  " + formatIndianNumber(1234567.89);
+
+    const idleField = document.getElementById("settingsIdleTimeoutField");
+    const idleSelect = document.getElementById("settingsIdleTimeout");
+    const canEditIdle = (typeof amsIsRootRole === "function") && amsIsRootRole();
+    if (idleField) idleField.style.display = canEditIdle ? "" : "none";
+    if (idleSelect) {
+        idleSelect.value = String(amsGetIdleTimeoutMinutes());
+        idleSelect.disabled = !canEditIdle;
+    }
 }
 
 function initGeneralTab() {
@@ -101,10 +110,25 @@ function initGeneralTab() {
         e.preventDefault();
         const name = document.getElementById("settingsPortalName").value.trim();
         if (!name) { alert("Portal name cannot be empty."); return; }
-        amsSavePortalName(name);
+        const idleSelect = document.getElementById("settingsIdleTimeout");
+        const canEditIdle = idleSelect && !idleSelect.disabled;
+        const patch = { portalName: name };
+        if (canEditIdle) patch.idleTimeoutMinutes = amsClampIdleTimeoutMinutes(idleSelect.value);
+        /* One SQL write for the whole General form (name + idle timeout). */
+        if (typeof amsSavePortalPrefs === "function") {
+            amsSavePortalPrefs(patch);
+            try { localStorage.setItem(AMS_PORTAL_NAME_STORAGE_KEY, patch.portalName); } catch (err) { /* storage full */ }
+        } else {
+            amsSavePortalName(name);
+            if (canEditIdle) amsSaveIdleTimeoutMinutes(idleSelect.value);
+        }
         /* Reflect it in this page's already-rendered sidebar brand immediately */
         const brand = document.querySelector(".sidebar-brand-name");
         if (brand) brand.textContent = name;
+        if (canEditIdle) {
+            idleSelect.value = String(patch.idleTimeoutMinutes);
+            amsNotify(`Auto-logout timeout saved: ${patch.idleTimeoutMinutes} minutes`, "success");
+        }
         amsNotify(`Portal name saved: ${name}`, "success");
     });
 

@@ -109,6 +109,18 @@
                                     <label>Currency</label>
                                     <div class="form-hint">Displayed amounts use Indian Rupees (&#8377;). Example: <strong id="settingsCurrencyExample"></strong></div>
                                 </div>
+                                <div class="field field-full" id="settingsIdleTimeoutField" style="display:none;">
+                                    <label>Auto-logout after inactivity (minutes)</label>
+                                    <select id="settingsIdleTimeout" class="input">
+                                        <option value="5">5 minutes</option>
+                                        <option value="6">6 minutes</option>
+                                        <option value="7">7 minutes</option>
+                                        <option value="8">8 minutes</option>
+                                        <option value="9">9 minutes</option>
+                                        <option value="10">10 minutes</option>
+                                    </select>
+                                    <div class="form-hint">Applies to every user portal-wide. Minimum 5, maximum 10 minutes. Users are logged out automatically after this period with no activity.</div>
+                                </div>
                                 <div class="field field-full" style="margin-top:8px;">
                                     <button type="submit" class="btn btn-primary">Save Settings</button>
                                 </div>
@@ -168,12 +180,12 @@
         </main>
     </div>
 
-    <script defer src="../js/dummy-data.js?v=pw2"></script>
+    <script defer src="../js/dummy-data.js?v=el6"></script>
     <script defer src="../js/error-log.js?v=el2"></script>
     <script defer src="../js/theme.js?v=glass1"></script>
     <script defer src="../js/app.js?v=gp8"></script>
-    <script defer src="../js/layout.js?v=pw2"></script>
-    <script defer src="../js/settings.js?v=sql1"></script>
+    <script defer src="../js/layout.js?v=pw3"></script>
+    <script defer src="../js/settings.js?v=sql2"></script>
 </body>
 </html>
 <!--
