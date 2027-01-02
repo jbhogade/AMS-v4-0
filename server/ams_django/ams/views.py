@@ -219,6 +219,7 @@ def profile_dict(user, preferences=None):
         "address": user["address"],
         "dob": user["dob"],
         "gender": user["gender"],
+        "site": user.get("site"),
         "remarks": user["remarks"],
         "theme": prefs.get("theme", DEFAULT_THEME),
         "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
@@ -239,6 +240,7 @@ def user_summary(user):
         "displayName": user["display_name"],
         "linkedEmployee": user["linked_employee"],
         "email": user["email"],
+        "site": user.get("site"),
         "remarks": user["remarks"],
         "active": user["active"],
     }
@@ -350,6 +352,7 @@ def login(request):
         "address": user["address"],
         "dob": user["dob"],
         "gender": user["gender"],
+        "site": user.get("site"),
         "theme": prefs.get("theme", DEFAULT_THEME),
         "sidebarPinned": bool(prefs.get("sidebarPinned", False)),
         "mustChangePassword": bool(user.get("must_change_password")),
@@ -595,6 +598,9 @@ def users(request):
         return JsonResponse({"error": "Full Name is required."}, status=400)
     if not passwords.is_valid(str(body.get("password") or "")):
         return JsonResponse({"error": passwords.MESSAGE}, status=400)
+    site = (body.get("site") or "").strip()
+    if not site:
+        return JsonResponse({"error": "Site is required."}, status=400)
 
     try:
         existing = db.find_user(username)
@@ -608,6 +614,8 @@ def users(request):
             email=body.get("email"),
             remarks=body.get("remarks"),
             active=body.get("active", True),
+            site=site,
+            display_name=display_name,
             must_change_password=True,
         )
         db.log_security_event(
@@ -666,6 +674,7 @@ def user_detail(request, username):
                 address=body.get("address") if "address" in body else user.get("address"),
                 dob=body.get("dob") if "dob" in body else user.get("dob"),
                 gender=body.get("gender") if "gender" in body else user.get("gender"),
+                site=body["site"] if "site" in body else None,
                 must_change_password=True if new_password else None,
             )
             db.log_security_event(

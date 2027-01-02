@@ -441,3 +441,174 @@ class IdleTimeoutSettingTests(unittest.TestCase):
         response, db = self._put_portal_prefs("Standard User", {"portalName": "AMS 2"})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(db.saved["idleTimeoutMinutes"], 10)
+
+
+class UserSiteTests(unittest.TestCase):
+    """User Master Site: required on create, stored on create/update, returned in API."""
+
+    @classmethod
+    def setUpClass(cls):
+        import django
+        from django.conf import settings as dj_settings
+        if not dj_settings.configured:
+            dj_settings.configure(
+                DEFAULT_CHARSET="utf-8",
+                JWT_KEY="test-signing-key",
+                JWT_ISSUER="AMS-API",
+                JWT_AUDIENCE="AMS-App",
+                JWT_EXPIRY_MINUTES=480,
+            )
+            django.setup()
+        from ams import views
+        cls.views = views
+
+    def _call(self, method, path, role, body=None, username="tester"):
+        import json as _json
+        from unittest import mock
+
+        class FakeDb:
+            def __init__(self):
+                self.created = None
+                self.updated = None
+                self.user = {
+                    "username": "bob",
+                    "role": "Standard User",
+                    "active": True,
+                    "token_version": 0,
+                    "must_change_password": False,
+                    "password_hash": "h",
+                    "password_salt": "s",
+                    "linked_employee": None,
+                    "email": None,
+                    "remarks": None,
+                    "display_name": "Bob",
+                    "contact_no": None,
+                    "address": None,
+                    "dob": None,
+                    "gender": None,
+                    "site": "Mumbai HO",
+                }
+
+            def find_user(self, name):
+                if name == "bob":
+                    return dict(self.user)
+                if name == username:
+                    return {
+                        "username": username, "role": role, "active": True,
+                        "token_version": 0, "must_change_password": False,
+                    }
+                return None
+
+            def is_session_valid(self, jti):
+                return True
+
+            def create_user(self, **kwargs):
+                self.created = kwargs
+
+            def update_user(self, **kwargs):
+                self.updated = kwargs
+
+            def password_history(self, name):
+                return []
+
+            def revoke_all_sessions(self, name):
+                pass
+
+            def log_security_event(self, *args, **kwargs):
+                pass
+
+        db = FakeDb()
+        from django.conf import settings as dj_settings
+        token = crypto.create_token(username, role, "Tester", dj_settings)
+        request = SimpleNamespace(
+            headers={"Authorization": "Bearer " + token},
+            path=path,
+            method=method,
+            body=_json.dumps(body or {}).encode("utf-8"),
+            META={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        views = self.views
+        patcher = mock.patch.object(views, "get_db", side_effect=lambda: db)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        if method == "GET":
+            response = views.users(request)
+        elif path == "/api/auth/users":
+            response = views.users(request)
+        else:
+            response = views.user_detail(request, "bob")
+        return response, db
+
+    def test_create_requires_site(self):
+        import json as _json
+        response, db = self._call("POST", "/api/auth/users", "Super Root", {
+            "username": "alice", "password": "Strong@123", "role": "Standard User",
+            "displayName": "Alice",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Site", _json.loads(response.content)["error"])
+        self.assertIsNone(db.created)
+
+    def test_create_stores_site_and_display_name(self):
+        response, db = self._call("POST", "/api/auth/users", "Super Root", {
+            "username": "alice", "password": "Strong@123", "role": "Standard User",
+            "displayName": "Alice", "site": "Pune Plant",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.created["site"], "Pune Plant")
+        self.assertEqual(db.created["display_name"], "Alice")
+
+    def test_list_returns_site(self):
+        import json as _json
+        from unittest import mock
+
+        class FakeDb:
+            def find_user(self, name):
+                return {
+                    "username": "tester", "role": "Super Root", "active": True,
+                    "token_version": 0, "must_change_password": False,
+                }
+
+            def is_session_valid(self, jti):
+                return True
+
+            def list_users(self):
+                return [{
+                    "username": "bob", "role": "Standard User", "display_name": "Bob",
+                    "linked_employee": None, "email": None, "site": "Delhi Office",
+                    "remarks": None, "active": True,
+                }]
+
+        from django.conf import settings as dj_settings
+        token = crypto.create_token("tester", "Super Root", "Tester", dj_settings)
+        request = SimpleNamespace(
+            headers={"Authorization": "Bearer " + token},
+            path="/api/auth/users",
+            method="GET",
+            body=b"",
+            META={"REMOTE_ADDR": "127.0.0.1"},
+        )
+        views = self.views
+        patcher = mock.patch.object(views, "get_db", side_effect=lambda: FakeDb())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        response = views.users(request)
+        self.assertEqual(response.status_code, 200)
+        rows = _json.loads(response.content)
+        self.assertEqual(rows[0]["site"], "Delhi Office")
+
+    def test_update_stores_site(self):
+        response, db = self._call("PUT", "/api/auth/users/bob", "Super Root", {
+            "site": "Chennai Hub",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.updated["site"], "Chennai Hub")
+
+    def test_profile_dict_exposes_site(self):
+        profile = self.views.profile_dict({
+            "username": "bob", "role": "Standard User", "display_name": "Bob",
+            "linked_employee": None, "email": None, "contact_no": None,
+            "address": None, "dob": None, "gender": None, "site": "Mumbai HO",
+            "remarks": None,
+        })
+        self.assertEqual(profile["site"], "Mumbai HO")

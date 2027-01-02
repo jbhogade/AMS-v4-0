@@ -1,5 +1,13 @@
 # AMS-v4-0 change log
 
+## 2027-01-02 — Audit fixes: AMS-v4-0 user Site parity, SQL duplicate indexes, dead code
+
+- **AMS-v4-0 user Site backend parity** (`server/ams_django/ams/db.py`, `views.py`, `database/AMS-v4-0.sql`): the v4 frontend already required a Site on User Master create/edit and read `sess.site`, but the v4 schema and API never stored or returned it. Added nullable `site NVARCHAR(200)` to `dbo.ams_users` and `dbo.ams_user_profiles` (CREATE + idempotent ALTER guards in both `db.py` and the SQL script), `site` in `_USER_COLUMNS`/`_row_to_user`/`users` TableDef, `create_user(..., site, display_name)` and `update_user(..., site=None)`, `site` in login / `profile_dict` / `user_summary` payloads, `site` required on `POST /api/auth/users`, and `site` persisted on user update. **Re-run `database/AMS-v4-0.sql` (or start the API, which applies the ALTER guards) to add the `site` columns to an existing AMS-v4-0 database.**
+- **AMS-v4-0 SQL duplicate indexes** (`database/AMS-v4-0.sql`): removed a duplicated `IX_ams_mobiles_status` / `_type` / `_site` block and a duplicated `Employees` section comment.
+- **Backup view dead code** (`server/ams_django/ams/views.py`): removed an unreachable duplicate `return` and duplicated `except Exception` block in `backup()`.
+- **Tests**: new `UserSiteTests` (5) in both repos' `ams/tests/test_security.py`; Django sqlite suite now 134 tests (same 7 sandbox-only `PasswordChangeGateTests` failures, 7 skipped); idle harness 27/27 both repos; schema audit: `db.py` TableDefs vs SQL columns and SQL columns across both repos now identical, no duplicate indexes, no broken local HTML refs, all JS syntax OK.
+- **Restart the Django** server on AMS-v4-0 and re-run `database/AMS-v4-0.sql` so existing databases get the `site` column.
+
 ## 2027-01-01 — Idle auto-logout (admin global 5-10 minutes) — parity with AMS-Test
 
 - **Admin global setting** (`pages/settings.html`, `js/settings.js`, `js/dummy-data.js`): new `Auto-logout after inactivity (minutes)` select in Settings > General, visible only to Super Root / Supreme Root. Options 5..10 minutes (default 10); values are clamped to 5..10 on read and save. Stored in the SQL `portalPrefs` document (`idleTimeoutMinutes`) so one choice applies to every user and browser; the General form saves portal name + timeout in a single PUT.

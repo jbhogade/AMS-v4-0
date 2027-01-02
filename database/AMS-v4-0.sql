@@ -81,6 +81,7 @@ BEGIN
         address         NVARCHAR(500)  NULL,
         dob             NVARCHAR(20)   NULL,
         gender          NVARCHAR(20)   NULL,
+        site            NVARCHAR(200)  NULL,
         token_version   INT            NOT NULL DEFAULT 0,
         must_change_password BIT       NOT NULL DEFAULT 0
     );
@@ -222,6 +223,7 @@ BEGIN
         address          NVARCHAR(500) NULL,
         dob              NVARCHAR(20)  NULL,
         gender           NVARCHAR(20)  NULL,
+        site             NVARCHAR(200) NULL,
         linked_employee  NVARCHAR(100) NULL,
         remarks          NVARCHAR(500) NULL,
         active           BIT           NOT NULL DEFAULT 1,
@@ -648,23 +650,6 @@ IF OBJECT_ID(N'dbo.ams_mobile_history', N'U') IS NOT NULL
     CREATE INDEX IX_ams_mobile_history_action ON dbo.ams_mobile_history(action);
 GO
 
-IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
-    AND COL_LENGTH(N'dbo.ams_mobiles', N'status') IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_status' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
-    CREATE INDEX IX_ams_mobiles_status ON dbo.ams_mobiles(status);
-GO
-IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
-    AND COL_LENGTH(N'dbo.ams_mobiles', N'asset_type') IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_type' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
-    CREATE INDEX IX_ams_mobiles_type ON dbo.ams_mobiles(asset_type);
-GO
-IF OBJECT_ID(N'dbo.ams_mobiles', N'U') IS NOT NULL
-    AND COL_LENGTH(N'dbo.ams_mobiles', N'current_site') IS NOT NULL
-    AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_ams_mobiles_site' AND object_id = OBJECT_ID(N'dbo.ams_mobiles'))
-    CREATE INDEX IX_ams_mobiles_site ON dbo.ams_mobiles(current_site);
-GO
-
-/* ---- Employees -------------------------------------------------------------- */
 
 /* ---- Employees -------------------------------------------------------------- */
 IF OBJECT_ID(N'dbo.ams_employees', N'U') IS NULL
@@ -1427,6 +1412,10 @@ IF OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
    AND COL_LENGTH(N'dbo.ams_users', N'gender') IS NULL
    ALTER TABLE dbo.ams_users ADD gender NVARCHAR(20) NULL;
 GO
+IF OBJECT_ID(N'dbo.ams_users', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.ams_users', N'site') IS NULL
+   ALTER TABLE dbo.ams_users ADD site NVARCHAR(200) NULL;
+GO
 
 /* Profile columns for the dbo.ams_user_profiles mirror too, so the User Master
    copy exposes the same profile fields as dbo.ams_users. Idempotent + safe on
@@ -1450,6 +1439,10 @@ GO
 IF OBJECT_ID(N'dbo.ams_user_profiles', N'U') IS NOT NULL
    AND COL_LENGTH(N'dbo.ams_user_profiles', N'gender') IS NULL
    ALTER TABLE dbo.ams_user_profiles ADD gender NVARCHAR(20) NULL;
+GO
+IF OBJECT_ID(N'dbo.ams_user_profiles', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.ams_user_profiles', N'site') IS NULL
+   ALTER TABLE dbo.ams_user_profiles ADD site NVARCHAR(200) NULL;
 GO
 
 /* Assignment columns on assets / mobiles / SIMs (subordinate + assigned date). */
